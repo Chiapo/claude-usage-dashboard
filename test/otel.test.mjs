@@ -1,7 +1,7 @@
-// Testet den OTLP-Receiver end-to-end: JSON, protobuf, gzip.
-// Der Protobuf-Encoder hier ist absichtlich handgeschrieben und die Tag-Bytes
-// werden gegen die Spezifikation geprueft - sonst wuerde der Test nur die
-// Konsistenz meines eigenen Decoders mit sich selbst bestaetigen.
+// Tests the OTLP receiver end to end: JSON, protobuf, gzip.
+// The protobuf encoder here is hand-written on purpose and its tag bytes are
+// checked against the specification - otherwise the test would only confirm
+// that my own decoder agrees with itself.
 
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
@@ -12,7 +12,7 @@ import { startOtelReceiver } from '../src/otelReceiver.mjs';
 import { openDb } from '../src/store.mjs';
 import { decodeLogsProtobuf } from '../src/otlp.mjs';
 
-/* ---------- minimaler Protobuf-Encoder (nur fuer den Test) ---------- */
+/* ---------- minimal protobuf encoder (test only) ---------- */
 
 function varint(n) {
   const out = [];
@@ -58,7 +58,7 @@ function logsData(records) {
   return lenDelim(1, resourceLogs);
 }
 
-/* ---------- Testdaten ---------- */
+/* ---------- test data ---------- */
 
 const TS = Date.parse('2026-07-30T12:00:00Z');
 
@@ -121,7 +121,7 @@ const jsonPayload = {
   ],
 };
 
-/* ---------- Hilfen ---------- */
+/* ---------- helpers ---------- */
 
 function post(port, urlPath, body, headers) {
   return new Promise((resolve, reject) => {
@@ -151,27 +151,27 @@ function check(name, fn) {
   }
 }
 
-/* ---------- Lauf ---------- */
+/* ---------- run ---------- */
 
 const dbFile = path.join(os.tmpdir(), `ctm-otel-test-${Date.now()}.db`);
 const PORT = 4399;
 
-console.log('OTLP-Receiver-Tests\n');
+console.log('OTLP receiver tests\n');
 
-// 1) Tag-Bytes gegen die Spezifikation pruefen (nicht gegen meinen Decoder).
-check('Protobuf-Tags entsprechen der Spezifikation', () => {
-  assert.equal(tag(1, 2)[0], 0x0a, 'Feld 1, laengenbegrenzt muss 0x0A sein');
-  assert.equal(tag(2, 2)[0], 0x12, 'Feld 2, laengenbegrenzt muss 0x12 sein');
-  assert.equal(tag(6, 2)[0], 0x32, 'Feld 6, laengenbegrenzt muss 0x32 sein');
-  assert.equal(tag(1, 1)[0], 0x09, 'Feld 1, 64 Bit muss 0x09 sein');
-  assert.equal(tag(3, 0)[0], 0x18, 'Feld 3, Varint muss 0x18 sein');
-  assert.equal(tag(4, 1)[0], 0x21, 'Feld 4, 64 Bit muss 0x21 sein');
-  // Varint mit Mehrbyte-Kodierung: 300 -> 0xAC 0x02
+// 1) Check tag bytes against the specification (not against my decoder).
+check('protobuf tags match the specification', () => {
+  assert.equal(tag(1, 2)[0], 0x0a, 'field 1, length-delimited must be 0x0A');
+  assert.equal(tag(2, 2)[0], 0x12, 'field 2, length-delimited must be 0x12');
+  assert.equal(tag(6, 2)[0], 0x32, 'field 6, length-delimited must be 0x32');
+  assert.equal(tag(1, 1)[0], 0x09, 'field 1, 64 bit must be 0x09');
+  assert.equal(tag(3, 0)[0], 0x18, 'field 3, varint must be 0x18');
+  assert.equal(tag(4, 1)[0], 0x21, 'field 4, 64 bit must be 0x21');
+  // Multi-byte varint encoding: 300 -> 0xAC 0x02
   assert.deepEqual([...varint(300)], [0xac, 0x02]);
 });
 
-// 2) Decoder gegen die handgebauten Bytes
-check('Protobuf-Decoder liest die erwarteten Attribute', () => {
+// 2) Decoder against the hand-built bytes
+check('protobuf decoder reads the expected attributes', () => {
   const buf = logsData([logRecord(TS, API_REQUEST_ATTRS)]);
   const recs = decodeLogsProtobuf(buf);
   assert.equal(recs.length, 1);
@@ -185,7 +185,7 @@ check('Protobuf-Decoder liest die erwarteten Attribute', () => {
 const { server, db: recvDb } = startOtelReceiver({ port: PORT, dbFile, log: () => {} });
 await new Promise((r) => setTimeout(r, 250));
 
-// 3) protobuf ueber HTTP
+// 3) protobuf over HTTP
 const pbBody = logsData([logRecord(TS, API_REQUEST_ATTRS)]);
 const r1 = await post(PORT, '/v1/logs', pbBody, {
   'content-type': 'application/x-protobuf',
@@ -193,7 +193,7 @@ const r1 = await post(PORT, '/v1/logs', pbBody, {
 });
 check('protobuf: HTTP 200', () => assert.equal(r1.status, 200));
 
-// 4) JSON ueber HTTP
+// 4) JSON over HTTP
 const jsonBody = Buffer.from(JSON.stringify(jsonPayload), 'utf8');
 const r2 = await post(PORT, '/v1/logs', jsonBody, {
   'content-type': 'application/json',
@@ -210,22 +210,22 @@ const r3 = await post(PORT, '/v1/logs', gz, {
 });
 check('gzip: HTTP 200', () => assert.equal(r3.status, 200));
 
-// 6) Metrics/Traces werden quittiert, nicht abgelehnt
+// 6) metrics/traces are acknowledged, not rejected
 const r4 = await post(PORT, '/v1/metrics', Buffer.alloc(0), { 'content-type': 'application/x-protobuf' });
-check('metrics-Endpunkt quittiert', () => assert.equal(r4.status, 200));
+check('metrics endpoint acknowledges', () => assert.equal(r4.status, 200));
 
 await new Promise((r) => setTimeout(r, 150));
 
-// 7) Datenbankinhalt
+// 7) database contents
 const db = openDb(dbFile);
 const rows = db.prepare('SELECT * FROM otel_requests ORDER BY request_id').all();
 const events = db.prepare('SELECT * FROM otel_events').all();
 
-check('beide api_request-Events gespeichert', () => assert.equal(rows.length, 2));
+check('both api_request events stored', () => assert.equal(rows.length, 2));
 
-check('protobuf-Zeile vollstaendig', () => {
+check('protobuf row complete', () => {
   const r = rows.find((x) => x.request_id === 'req_TESTPROTO001');
-  assert.ok(r, 'Zeile fehlt');
+  assert.ok(r, 'row missing');
   assert.equal(r.model, 'claude-opus-5');
   assert.equal(r.skill_name, 'dataviz');
   assert.equal(r.agent_name, 'Explore');
@@ -240,9 +240,9 @@ check('protobuf-Zeile vollstaendig', () => {
   assert.equal(r.ts, TS);
 });
 
-check('JSON-Zeile vollstaendig', () => {
+check('JSON row complete', () => {
   const r = rows.find((x) => x.request_id === 'req_TESTJSON001');
-  assert.ok(r, 'Zeile fehlt');
+  assert.ok(r, 'row missing');
   assert.equal(r.model, 'claude-sonnet-5');
   assert.equal(r.skill_name, 'pdf');
   assert.equal(r.query_source, 'subagent');
@@ -250,13 +250,13 @@ check('JSON-Zeile vollstaendig', () => {
   assert.ok(Math.abs(r.cost_usd - 0.25) < 1e-9);
 });
 
-check('Nicht-api_request-Event landet in otel_events', () => {
+check('non-api_request event lands in otel_events', () => {
   const e = events.find((x) => x.name === 'skill_activated');
-  assert.ok(e, 'skill_activated fehlt');
+  assert.ok(e, 'skill_activated missing');
   assert.equal(e.session_id, 'sess-json');
 });
 
-check('gzip-Wiederholung dupliziert nicht (Upsert auf request_id)', () => {
+check('repeated gzip export does not duplicate (upsert on request_id)', () => {
   const n = db.prepare("SELECT COUNT(*) n FROM otel_requests WHERE request_id='req_TESTPROTO001'").get().n;
   assert.equal(n, 1);
 });
@@ -267,8 +267,8 @@ server.close();
 try {
   fs.unlinkSync(dbFile);
 } catch {
-  /* Windows haelt die Datei evtl. noch */
+  /* Windows may still hold the file open */
 }
 
-console.log(`\n${failures === 0 ? 'ALLE TESTS BESTANDEN' : `${failures} TEST(S) FEHLGESCHLAGEN`}`);
+console.log(`\n${failures === 0 ? 'ALL TESTS PASSED' : `${failures} TEST(S) FAILED`}`);
 process.exit(failures === 0 ? 0 : 1);

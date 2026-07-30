@@ -1,12 +1,12 @@
-// Aggregationen fuer CLI und Dashboard. Eine Quelle der Wahrheit fuer beide,
-// damit die Zahlen nicht auseinanderlaufen.
+// Aggregations for CLI and dashboard. One source of truth for both, so the
+// numbers cannot drift apart.
 
-// Qualifiziert, weil otel_requests gleichnamige Spalten hat. Jede Abfrage,
-// die das benutzt, muss die Faktentabelle als `r` aliasen.
+// Qualified because otel_requests has token columns with the same names as
+// requests. Every query using this must alias the fact table as `r`.
 const TOK_SUM =
   'r.tok_input + r.tok_output + r.tok_cache_read + r.tok_cache_write_1h + r.tok_cache_write_5m';
 
-/** '7d' | '24h' | '30d' | 'all' -> Epoch-ms-Untergrenze */
+/** '7d' | '24h' | '30d' | 'all' -> lower bound in epoch ms */
 export function sinceToMs(since) {
   if (!since || since === 'all') return 0;
   const m = /^(\d+)([hdwm])$/.exec(String(since).trim());
@@ -17,49 +17,54 @@ export function sinceToMs(since) {
 }
 
 const DIMENSIONS = {
-  surface: { sql: 'r.surface', label: 'Oberflaeche' },
-  model: { sql: 'r.model', label: 'Modell' },
-  effort: { sql: "COALESCE(r.effort,'(keiner)')", label: 'Effort' },
-  // Cowork-Sessions arbeiten in einem internen outputs/-Ordner ohne fachliche
-  // Bedeutung. Wenn kein vom Nutzer gewaehlter Ordner vorliegt, ist der
-  // Session-Titel die sinnvolle Gruppierung.
+  surface: { sql: 'r.surface', label: 'Surface' },
+  model: { sql: 'r.model', label: 'Model' },
+  effort: { sql: "COALESCE(r.effort,'(none)')", label: 'Effort' },
+  // Cowork sessions run inside an internal outputs/ folder with no meaningful
+  // identity. Without a user-selected folder the session title is the sensible
+  // grouping.
   project: {
     sql: `COALESCE(
             s.project,
             CASE WHEN r.surface = 'cowork'
-                 THEN 'Cowork · ' || COALESCE(s.title, '(ohne Titel)')
+                 THEN 'Cowork · ' || COALESCE(s.title, '(untitled)')
                  END,
             CASE WHEN r.cwd LIKE '%local-agent-mode-sessions%'
-                 THEN 'Cowork · (ohne Session-Meta)'
+                 THEN 'Cowork · (no session metadata)'
                  END,
-            s.cwd, r.cwd, '(unbekannt)')`,
-    label: 'Projekt',
+            s.cwd, r.cwd, '(unknown)')`,
+    label: 'Project',
   },
   session: {
-    sql: "COALESCE(s.title, r.session_id, '(unbekannt)')",
+    sql: "COALESCE(s.title, r.session_id, '(unknown)')",
     label: 'Session',
   },
-  day: { sql: "date(r.ts/1000,'unixepoch','localtime')", label: 'Tag' },
-  hour: { sql: "strftime('%H',r.ts/1000,'unixepoch','localtime')", label: 'Stunde' },
-  week: { sql: "strftime('%Y-W%W',r.ts/1000,'unixepoch','localtime')", label: 'Woche' },
-  branch: { sql: "COALESCE(r.git_branch,'(keiner)')", label: 'Branch' },
-  origin: { sql: "COALESCE(s.origin,'(unbekannt)')", label: 'Herkunft' },
+  day: { sql: "date(r.ts/1000,'unixepoch','localtime')", label: 'Day' },
+  hour: { sql: "strftime('%H',r.ts/1000,'unixepoch','localtime')", label: 'Hour' },
+  week: { sql: "strftime('%Y-W%W',r.ts/1000,'unixepoch','localtime')", label: 'Week' },
+  branch: { sql: "COALESCE(r.git_branch,'(none)')", label: 'Branch' },
+  origin: { sql: "COALESCE(s.origin,'(unknown)')", label: 'Origin' },
 
-  // Diese Dimensionen existieren nur mit OTEL-Daten - die Transkripte tragen
-  // keine Skill-/Agent-/MCP-Zuordnung. Ohne Receiver bleibt alles im Platzhalter.
-  skill: { sql: "COALESCE(o.skill_name,'(kein Skill)')", label: 'Skill', needsOtel: true },
-  agent: { sql: "COALESCE(o.agent_name,'(Hauptthread)')", label: 'Agent', needsOtel: true },
-  mcp: { sql: "COALESCE(o.mcp_server,'(kein MCP)')", label: 'MCP-Server', needsOtel: true },
-  mcptool: { sql: "COALESCE(o.mcp_tool,'(kein MCP-Tool)')", label: 'MCP-Tool', needsOtel: true },
-  source: { sql: "COALESCE(o.query_source,'(unbekannt)')", label: 'Ursprung', needsOtel: true },
-  plugin: { sql: "COALESCE(o.plugin_name,'(kein Plugin)')", label: 'Plugin', needsOtel: true },
+  // These dimensions only exist with OTEL data - transcripts carry no skill,
+  // agent or MCP attribution. Without the receiver everything falls into the
+  // placeholder.
+  skill: { sql: "COALESCE(o.skill_name,'(no skill)')", label: 'Skill', needsOtel: true },
+  agent: { sql: "COALESCE(o.agent_name,'(main thread)')", label: 'Agent', needsOtel: true },
+  mcp: { sql: "COALESCE(o.mcp_server,'(no MCP)')", label: 'MCP server', needsOtel: true },
+  mcptool: { sql: "COALESCE(o.mcp_tool,'(no MCP tool)')", label: 'MCP tool', needsOtel: true },
+  source: { sql: "COALESCE(o.query_source,'(unknown)')", label: 'Query source', needsOtel: true },
+  plugin: { sql: "COALESCE(o.plugin_name,'(no plugin)')", label: 'Plugin', needsOtel: true },
 };
+
+export function dimensionNames() {
+  return Object.keys(DIMENSIONS);
+}
 
 export function dimensionNeedsOtel(dim) {
   return !!DIMENSIONS[dim]?.needsOtel;
 }
 
-/** Wie viele Requests haben eine OTEL-Entsprechung? */
+/** How many requests have a matching OTEL record? */
 export function otelCoverage(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
   const row = db
@@ -82,14 +87,10 @@ export function otelCoverage(db, { since = 'all' } = {}) {
   };
 }
 
-export function dimensionNames() {
-  return Object.keys(DIMENSIONS);
-}
-
-/** Aggregation ueber eine Dimension. */
+/** Aggregate over one dimension. */
 export function byDimension(db, dim, { since = 'all', surface = null, limit = 0 } = {}) {
   const d = DIMENSIONS[dim];
-  if (!d) throw new Error(`Unbekannte Dimension: ${dim}`);
+  if (!d) throw new Error(`Unknown dimension: ${dim}`);
   const ms = sinceToMs(since);
 
   const where = ['r.ts >= ?'];
@@ -122,7 +123,7 @@ export function byDimension(db, dim, { since = 'all', surface = null, limit = 0 
   return db.prepare(sql).all(...args);
 }
 
-/** Tool-Nutzung (Naeherung: Kosten der Message, in der der Aufruf steht). */
+/** Tool usage (approximation: cost of the message the call appears in). */
 export function byTool(db, { since = 'all', limit = 25 } = {}) {
   const ms = sinceToMs(since);
   return db
@@ -146,7 +147,7 @@ export function byTool(db, { since = 'all', limit = 25 } = {}) {
     .all(ms);
 }
 
-/** Gesamtsummen. */
+/** Overall totals. */
 export function summary(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
   const row = db
@@ -168,9 +169,9 @@ export function summary(db, { since = 'all' } = {}) {
 }
 
 /**
- * Cache-Analyse. Der teure Posten ist der 1h-Cache (2x Basispreis) - hier
- * liegt das groesste Sparpotenzial, deshalb wird der Mehrpreis explizit
- * gegen ein 5m-Szenario gerechnet.
+ * Cache analysis. The expensive item is the 1h cache (2x base price), so the
+ * surcharge over a 5m scenario is computed explicitly - that is where the
+ * savings potential sits.
  */
 export function cacheReport(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
@@ -201,11 +202,9 @@ export function cacheReport(db, { since = 'all' } = {}) {
   return { rows, compactions, thinkingTokens: thinking || 0 };
 }
 
-/** Aktueller Quota-Stand + Burn-Rate + Residual-Aufteilung. */
+/** Current quota state + burn rate + residual breakdown. */
 export function quotaReport(db, { since = 'all' } = {}) {
-  const latest = db
-    .prepare('SELECT * FROM quota_samples ORDER BY ts DESC LIMIT 1')
-    .get();
+  const latest = db.prepare('SELECT * FROM quota_samples ORDER BY ts DESC LIMIT 1').get();
 
   const rl = db
     .prepare(
@@ -221,7 +220,7 @@ export function quotaReport(db, { since = 'all' } = {}) {
     }
   }
 
-  // Burn-Rate: Quota-Prozentpunkte pro Stunde in den letzten 60 Minuten.
+  // Burn rate: quota percentage points over the last 60 minutes.
   const hourAgo = Date.now() - 3600e3;
   const burn = db
     .prepare(
@@ -253,7 +252,7 @@ export function quotaReport(db, { since = 'all' } = {}) {
   return { latest, rateLimit, burn, split, ppPerUsd, range };
 }
 
-/** Zeitreihe fuer Charts: Kosten/Tokens je Tag, aufgeteilt nach Surface. */
+/** Time series for charts: cost/tokens per day, split by surface. */
 export function dailySeries(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
   return db
@@ -269,7 +268,7 @@ export function dailySeries(db, { since = 'all' } = {}) {
     .all(ms);
 }
 
-/** Stunden-Heatmap: Wochentag x Stunde. */
+/** Hour heatmap: weekday x hour. */
 export function hourHeatmap(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
   return db
@@ -283,7 +282,7 @@ export function hourHeatmap(db, { since = 'all' } = {}) {
     .all(ms);
 }
 
-/** Quota-Zeitreihe fuer das Dashboard. */
+/** Quota time series for the dashboard. */
 export function quotaSeries(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
   return db
@@ -294,7 +293,7 @@ export function quotaSeries(db, { since = 'all' } = {}) {
     .all(ms);
 }
 
-/** Residual-Zeitreihe: Quota-pp je Tag nach Zuordnung. */
+/** Residual time series: quota pp per day by attribution. */
 export function residualSeries(db, { since = 'all' } = {}) {
   const ms = sinceToMs(since);
   return db
@@ -309,16 +308,16 @@ export function residualSeries(db, { since = 'all' } = {}) {
     .all(ms);
 }
 
-/** Top-Sessions mit lesbaren Titeln. */
+/** Top sessions with readable titles. */
 export function topSessions(db, { since = 'all', limit = 20 } = {}) {
   const ms = sinceToMs(since);
   return db
     .prepare(
       `SELECT r.session_id,
-              COALESCE(s.title,'(kein Titel)') AS title,
+              COALESCE(s.title,'(untitled)') AS title,
               r.surface,
               COALESCE(s.project, s.cwd, r.cwd) AS project,
-              COALESCE(s.origin,'(unbekannt)') AS origin,
+              COALESCE(s.origin,'(unknown)') AS origin,
               s.model AS session_model,
               COUNT(*) AS requests,
               SUM(r.cost_usd) AS usd,

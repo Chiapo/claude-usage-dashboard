@@ -1,9 +1,9 @@
-' Startet den uebergebenen Befehl ohne sichtbares Konsolenfenster.
-' Die Aufgabenplanung allein reicht dafuer nicht: node.exe ist eine
-' Konsolenanwendung und bekommt sonst ein Fenster, auch wenn die Aufgabe
-' als "versteckt" markiert ist.
+' Starts the given command without a visible console window.
+' The Task Scheduler alone is not enough: node.exe is a console application
+' and would get a window anyway, even when the task is marked as hidden.
 '
-' Aufruf:  wscript.exe run-hidden.vbs <exe> [arg1] [arg2] ...
+'
+' Usage:  wscript.exe run-hidden.vbs <exe> [arg1] [arg2] ...
 
 Option Explicit
 
@@ -20,5 +20,5 @@ For i = 0 To WScript.Arguments.Count - 1
   cmd = cmd & """" & WScript.Arguments(i) & """"
 Next
 
-' 0 = verstecktes Fenster, False = nicht auf Beendigung warten
+' 0 = hidden window, False = do not wait for completion
 sh.Run cmd, 0, False

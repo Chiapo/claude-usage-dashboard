@@ -1,6 +1,6 @@
-// Live-Dashboard: laedt periodisch inkrementell nach und liefert die Seite neu
-// aus, sobald sich etwas geaendert hat. Der Browser pollt nur eine kleine
-// Statusantwort und tauscht den Inhalt aus - kein manuelles "ctm dashboard" mehr.
+// Live dashboard: reloads incrementally on a timer and serves a fresh page as
+// soon as something changed. The browser polls only a small status response
+// and swaps the content - no more manual "ctm dashboard".
 
 import http from 'node:http';
 import os from 'node:os';
@@ -9,22 +9,22 @@ import { openDb, DEFAULT_DB } from './store.mjs';
 import { buildDashboardPage } from './dashboard.mjs';
 
 /**
- * Der Prozess laeuft dauerhaft im Hintergrund und soll nie mit dem
- * konkurrieren, woran gerade wirklich gearbeitet wird.
+ * The process runs continuously in the background and must never compete
+ * with whatever is actually being worked on.
  */
 function lowerPriority(log) {
   try {
     os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
     return true;
   } catch {
-    // Unter manchen Rechten nicht erlaubt - kein Grund zum Abbruch.
+    // Not permitted under some privilege settings - no reason to abort.
     return false;
   }
 }
 
 /**
- * Billiger Fingerabdruck des Datenstands. Aendert er sich, ist die
- * gerenderte Seite veraltet.
+ * Cheap fingerprint of the data state. When it changes, the rendered page
+ * is stale.
  */
 function signature(db) {
   const r = db
@@ -64,9 +64,9 @@ export function startDashboardServer({
   };
 
   /**
-   * Schaut niemand hin, muss auch nichts nachgeladen werden. Der naechste
-   * Seitenaufruf holt das nach - der Nutzer sieht davon nichts, der Prozess
-   * schlaeft dafuer, statt im Leerlauf Dateien zu statten.
+   * If nobody is watching, nothing needs reloading. The next page view
+   * catches up - the user never notices, and the process sleeps instead of
+   * stat-ing files while idle.
    */
   const nobodyWatching = () => Date.now() - lastPoll > Math.max(3 * intervalMs, 900000);
 
@@ -77,14 +77,14 @@ export function startDashboardServer({
     }
     if (ingest) {
       try {
-        // Bestehende Verbindung wiederverwenden statt sie je Zyklus neu
-        // aufzubauen und das Schema erneut zu pruefen.
+        // Reuse the existing connection instead of rebuilding it and
+        // re-checking the schema on every cycle.
         runIngest({ dbFile, db, log: () => {} });
         lastIngest = Date.now();
         ingestError = null;
       } catch (e) {
-        // Ein fehlgeschlagener Ingest darf den Server nicht umbringen -
-        // die Quelldateien werden gerade beschrieben, das kann passieren.
+        // A failed ingest must not kill the server - the source files are
+        // being written to right now, which happens.
         ingestError = e.message;
       }
     }
@@ -98,7 +98,7 @@ export function startDashboardServer({
 
   refresh({ force: true });
   const timer = setInterval(() => refresh(), intervalMs);
-  // Der Timer darf den Prozess nicht am Leben halten, wenn sonst nichts laeuft.
+  // The timer must not keep the process alive when nothing else is running.
   if (typeof timer.unref === 'function') timer.unref();
 
   const server = http.createServer((req, res) => {
@@ -119,8 +119,8 @@ export function startDashboardServer({
     }
 
     if (url === '/' || url === '/index.html') {
-      // Nach einer Ruhephase einmal nachholen, damit die erste Ansicht
-      // nach dem Aufwachen nicht veraltet ist.
+      // Catch up once after a sleep phase, so the first view after waking
+      // up is not stale.
       if (nobodyWatching()) refresh({ force: true });
       lastPoll = Date.now();
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -129,21 +129,21 @@ export function startDashboardServer({
     }
 
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end('nicht gefunden');
+    res.end('not found');
   });
 
   server.on('error', (e) => {
     clearInterval(timer);
     if (e.code === 'EADDRINUSE') {
-      log(`Port ${port} ist belegt - laeuft das Dashboard schon?`);
-      log(`  Anderer Port:  ctm serve --port ${port + 1}`);
+      log(`Port ${port} is in use - is the dashboard already running?`);
+      log(`  Different port:  ctm serve --port ${port + 1}`);
     } else {
-      log(`Server konnte nicht starten: ${e.message}`);
+      log(`Server could not start: ${e.message}`);
     }
     try {
       db.close();
     } catch {
-      /* egal */
+      /* does not matter */
     }
     if (onError) onError(e);
     else process.exitCode = 1;
@@ -155,11 +155,11 @@ export function startDashboardServer({
     log(`Dashboard: http://localhost:${port}`);
     log(
       ingest
-        ? `  Prueft alle ${label} auf neue Daten (inkrementell, nur was sich geaendert hat).`
-        : `  Aktualisiert alle ${label} aus der Datenbank (ohne Nachladen der Quellen).`
+        ? `  Checks every ${label} for new data (incremental, only what changed).`
+        : `  Refreshes every ${label} from the database (without re-reading sources).`
     );
     log(
-      `  Ruht, solange kein Browser zuschaut${lowered ? '; Prozesspriorität unter normal' : ''}.`
+      `  Sleeps while no browser is watching${lowered ? '; process priority below normal' : ''}.`
     );
   });
 
@@ -169,7 +169,7 @@ export function startDashboardServer({
     try {
       db.close();
     } catch {
-      /* egal */
+      /* does not matter */
     }
   };
 

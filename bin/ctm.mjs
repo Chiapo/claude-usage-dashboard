@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CTM - Claude Token Monitor. Lokales Usage-Monitoring ohne Dependencies.
+// ctm - Claude Usage Dashboard. Local usage monitoring, zero dependencies.
 
 import { runIngest } from '../src/ingest.mjs';
 import { openDb, DEFAULT_DB } from '../src/store.mjs';
@@ -41,9 +41,9 @@ const usd = (n) => `$${n.toFixed(2)}`;
 const pct = (n) => `${(n * 100).toFixed(2)}%`;
 
 /**
- * Logger fuer den Hintergrundbetrieb: ohne --log wie bisher auf die Konsole,
- * mit --log in eine Datei mit Zeitstempel. Die Datei wird bei 2 MB rotiert,
- * damit sie nicht unbegrenzt waechst.
+ * Logger for background operation: without --log it behaves like console.log,
+ * with --log it writes timestamped lines to a file. The file rotates at 2 MB so
+ * it cannot grow without bound.
  */
 function makeLog(file) {
   if (!file || file === true) return console.log;
@@ -61,22 +61,22 @@ function makeLog(file) {
       }
       fs.appendFileSync(target, line);
     } catch {
-      /* Logging darf nie der Grund fuer einen Absturz sein */
+      /* logging must never be the reason for a crash */
     }
   };
 }
 
 function cmdIngest() {
   const t0 = Date.now();
-  console.log('Ingest laeuft ...');
+  console.log('Ingesting ...');
   const res = runIngest({ log: console.log });
-  console.log(`Fertig in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  console.log(`Done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
   const unpriced = res.transcripts?.unpricedModels;
   if (unpriced && unpriced.size) {
-    console.log('\nModelle ohne Preis (fallen mit $0 in die Bilanz):');
-    for (const [m, n] of unpriced) console.log(`  ${m}  (${n} Requests)`);
-    console.log('  -> "ctm calibrate" versucht, sie aus Ground-Truth-Daten zu fitten.');
+    console.log('\nModels without a price (counted as $0):');
+    for (const [m, n] of unpriced) console.log(`  ${m}  (${n} requests)`);
+    console.log('  -> "ctm calibrate" tries to fit them from ground-truth data.');
   }
 }
 
@@ -85,33 +85,31 @@ function cmdVerify() {
   const { results, pass, multiModel, preCutoff, cutoff, totalTurns, tolerance, minSamples } =
     verifyPricing(db);
 
-  console.log('Preis-Kalibrierung gegen Anthropics eigene Kostenangaben');
-  console.log(`Grundlage: ${totalTurns} Turn-Records aus Cowork-Audit-Logs`);
-  console.log(`  - ${multiModel} Mehr-Modell-Turns ausgelassen (Cache-Split nicht zuordenbar)`);
+  console.log("Price calibration against Anthropic's own cost figures");
+  console.log(`Basis: ${totalTurns} turn records from Cowork audit logs`);
+  console.log(`  - ${multiModel} multi-model turns skipped (cache split not attributable)`);
   if (preCutoff) {
     const d = new Date(cutoff).toISOString().slice(0, 10);
-    console.log(`  - ${preCutoff} Records vor ${d} ausgelassen (aeltere CLI, andere Preisbasis)`);
+    console.log(`  - ${preCutoff} records before ${d} skipped (older CLI, different price basis)`);
   }
   console.log('');
 
   const pad = (s, n) => String(s).padEnd(n);
   console.log(
-    `${pad('Modell', 30)} ${pad('n', 5)} ${pad('gemeldet', 11)} ${pad('berechnet', 11)} ${pad('Delta', 9)} Status`
+    `${pad('Model', 30)} ${pad('n', 5)} ${pad('reported', 11)} ${pad('computed', 11)} ${pad('delta', 9)} Status`
   );
   console.log('-'.repeat(84));
   for (const r of results) {
     const delta = r.deltaPct === null ? '-' : pct(r.deltaPct);
-    const gate = r.gated ? '' : ' (unter Gate)';
+    const gate = r.gated ? '' : ' (below gate)';
     console.log(
       `${pad(r.model, 30)} ${pad(r.n, 5)} ${pad(usd(r.reportedUsd), 11)} ${pad(usd(r.computedUsd), 11)} ` +
         `${pad(delta, 9)} ${r.status}${gate}`
     );
   }
   console.log('-'.repeat(84));
-  console.log(
-    `\nGate: Abweichung <= ${pct(tolerance)} fuer jedes Modell mit >= ${minSamples} Records`
-  );
-  console.log(pass ? 'GATE BESTANDEN' : 'GATE NICHT BESTANDEN');
+  console.log(`\nGate: deviation <= ${pct(tolerance)} for every model with >= ${minSamples} records`);
+  console.log(pass ? 'GATE PASSED' : 'GATE FAILED');
   db.close();
   if (!pass) process.exitCode = 1;
 }
@@ -120,28 +118,28 @@ function cmdCalibrate() {
   const db = openDb(flag('db', DEFAULT_DB));
   const { changes } = calibratePricing(db, { force: has('force') });
   if (!changes.length) {
-    console.log('Keine Kalibrierung noetig - alle Modelle mit Ground Truth passen bereits.');
+    console.log('No calibration needed - every model with ground truth already matches.');
   } else {
-    console.log('Kalibriert (Least-Squares gegen total_cost_usd):');
+    console.log('Calibrated (least squares against total_cost_usd):');
     for (const c of changes) {
-      const from = c.from ? `${c.from.input}/${c.from.output}` : 'unbekannt';
+      const from = c.from ? `${c.from.input}/${c.from.output}` : 'unknown';
       console.log(
         `  ${c.model}: ${from}  ->  ${c.to.input}/${c.to.output} $/M  ` +
-          `(n=${c.n}, Fehler ${usd(c.errOld === Infinity ? 0 : c.errOld)} -> ${usd(c.errFit)})`
+          `(n=${c.n}, error ${usd(c.errOld === Infinity ? 0 : c.errOld)} -> ${usd(c.errFit)})`
       );
     }
-    console.log('\nHinweis: "ctm ingest" erneut laufen lassen, damit die Kosten neu gerechnet werden.');
+    console.log('\nNote: run "ctm recost" so existing rows are repriced.');
   }
   db.close();
 }
 
 function cmdRecost() {
   const db = openDb(flag('db', DEFAULT_DB));
-  console.log('Kosten mit aktueller Preistabelle neu rechnen ...');
+  console.log('Recomputing costs with the current price table ...');
   const res = recost(db, { log: console.log });
   if (res.unpriced.size) {
-    console.log('\nModelle ohne Preis (mit $0 bilanziert):');
-    for (const [m, n] of res.unpriced) console.log(`  ${m}  (${n} Requests)`);
+    console.log('\nModels without a price (counted as $0):');
+    for (const [m, n] of res.unpriced) console.log(`  ${m}  (${n} requests)`);
   }
   db.close();
 }
@@ -149,23 +147,23 @@ function cmdRecost() {
 function printSummary(db, since) {
   const s = summary(db, { since });
   if (!s || !s.requests) {
-    console.log('Keine Daten im gewaehlten Zeitraum.');
+    console.log('No data in the selected time range.');
     return null;
   }
   const cacheHit = s.tok_cache_read / Math.max(1, s.tok_cache_read + s.tok_w1h + s.tok_w5m);
   console.log(
-    `Zeitraum ${F.dt(s.first_ts)} - ${F.dt(s.last_ts)}   ` +
-      `${s.requests} Requests / ${s.sessions} Sessions`
+    `Range ${F.dt(s.first_ts)} - ${F.dt(s.last_ts)}   ` +
+      `${s.requests} requests / ${s.sessions} sessions`
   );
   console.log(
     `Tokens  in ${F.toks(s.tok_in)}  out ${F.toks(s.tok_out)}  ` +
       `cache-read ${F.toks(s.tok_cache_read)}  cache-write ${F.toks(s.tok_w1h + s.tok_w5m)} ` +
-      `(${F.pct(s.tok_w1h / Math.max(1, s.tok_w1h + s.tok_w5m), 0)} davon 1h)`
+      `(${F.pct(s.tok_w1h / Math.max(1, s.tok_w1h + s.tok_w5m), 0)} of it 1h)`
   );
   console.log(
-    `Kosten  ${F.usd(s.usd)} API-Aequivalent` +
-      (s.usd_sub > 0 ? `  (davon ${F.usd(s.usd_sub)} Subagenten)` : '') +
-      `   Cache-Trefferquote ${F.pct(cacheHit, 0)}`
+    `Cost    ${F.usd(s.usd)} API-equivalent` +
+      (s.usd_sub > 0 ? `  (${F.usd(s.usd_sub)} of it subagents)` : '') +
+      `   cache hit rate ${F.pct(cacheHit, 0)}`
   );
   console.log('');
   return s;
@@ -178,16 +176,16 @@ function cmdReport() {
   const limit = Number(flag('limit', 0)) || 0;
 
   if (has('help')) {
-    console.log(`ctm report [Optionen]
+    console.log(`ctm report [options]
 
   --by <dim>       ${dimensionNames().join(', ')}
-  --tokens         volle Token-Aufschluesselung statt nur der Summe
-  --cache          Cache-Effizienz und Verschwendung
-  --tools          Tool-Nutzung
-  --sessions       Top-Sessions mit Titel
-  --since <n>      24h, 7d, 30d, all (Standard: all)
+  --tokens         full token breakdown instead of just the total
+  --cache          cache efficiency and waste
+  --tools          tool usage
+  --sessions       top sessions with titles
+  --since <n>      24h, 7d, 30d, all (default: all)
   --surface <s>    claude_code | cowork
-  --limit <n>      Zeilen begrenzen
+  --limit <n>      limit rows
 `);
     db.close();
     return;
@@ -212,16 +210,16 @@ function cmdReport() {
         usd: F.usd(r.usd),
       };
     });
-    console.log('Cache-Effizienz je Modell');
+    console.log('Cache efficiency per model');
     console.log(
       F.table(
         [
-          { key: 'model', label: 'Modell' },
-          { key: 'read', label: 'Cache-Read', align: 'r' },
-          { key: 'write', label: 'Cache-Write', align: 'r' },
+          { key: 'model', label: 'Model' },
+          { key: 'read', label: 'Cache read', align: 'r' },
+          { key: 'write', label: 'Cache write', align: 'r' },
           { key: 'ratio', label: 'Read:Write', align: 'r' },
-          { key: 'h1', label: '1h-Anteil', align: 'r' },
-          { key: 'usd', label: 'Kosten', align: 'r' },
+          { key: 'h1', label: '1h share', align: 'r' },
+          { key: 'usd', label: 'Cost', align: 'r' },
         ],
         out
       )
@@ -231,29 +229,27 @@ function cmdReport() {
       { w1h: 0, w5m: 0, cr: 0 }
     );
     console.log('');
+    console.log('A high read-to-write ratio is good - context is reused instead of rebuilt.');
     console.log(
-      `Ein hoher Read:Write-Wert ist gut - der Kontext wird wiederverwendet statt neu aufgebaut.`
+      `1h cache costs 2x the base price, 5m only 1.25x. Currently ` +
+        `${F.pct(tot.w1h / Math.max(1, tot.w1h + tot.w5m), 0)} of writes are 1h cache.`
     );
-    console.log(
-      `1h-Cache kostet 2x den Basispreis, 5m nur 1.25x. Aktuell sind ` +
-        `${F.pct(tot.w1h / Math.max(1, tot.w1h + tot.w5m), 0)} der Writes 1h-Cache.`
-    );
-    console.log(`Compaction-Ereignisse: ${compactions}   Thinking-Tokens: ${F.toks(thinkingTokens)}`);
+    console.log(`Compaction events: ${compactions}   thinking tokens: ${F.toks(thinkingTokens)}`);
     db.close();
     return;
   }
 
   if (has('tools')) {
     const rows = byTool(db, { since, limit: limit || 25 });
-    console.log('Tool-Nutzung  (Kosten/Tokens = der Requests, die den Aufruf enthalten)');
+    console.log('Tool usage  (cost/tokens = of the requests containing the call)');
     console.log(
       F.table(
         [
           { key: 'key', label: 'Tool' },
-          { key: 'calls', label: 'Aufrufe', align: 'r' },
-          { key: 'usd', label: 'Kosten', align: 'r' },
+          { key: 'calls', label: 'Calls', align: 'r' },
+          { key: 'usd', label: 'Cost', align: 'r' },
           { key: 'toks', label: 'Tokens', align: 'r' },
-          { key: 'out', label: 'davon out', align: 'r' },
+          { key: 'out', label: 'of it output', align: 'r' },
         ],
         rows.map((r) => ({
           key: F.ellipsize(r.key, 40),
@@ -265,7 +261,7 @@ function cmdReport() {
       )
     );
     console.log(
-      '\nHinweis: Das ist eine Naeherung. Exakte Zuordnung pro Skill/MCP braucht den OTEL-Layer.'
+      '\nNote: this is an approximation. Exact per-skill/MCP attribution needs the OTEL layer.'
     );
     db.close();
     return;
@@ -274,16 +270,16 @@ function cmdReport() {
   if (has('sessions')) {
     const rows = topSessions(db, { since, limit: limit || 20 });
     const max = Math.max(...rows.map((r) => r.usd), 0);
-    console.log('Top-Sessions');
+    console.log('Top sessions');
     console.log(
       F.table(
         [
-          { key: 'usd', label: 'Kosten', align: 'r' },
+          { key: 'usd', label: 'Cost', align: 'r' },
           { key: 'bar', label: '' },
           { key: 'req', label: 'Req', align: 'r' },
-          { key: 'surface', label: 'Oberflaeche' },
-          { key: 'origin', label: 'Herkunft' },
-          { key: 'title', label: 'Titel' },
+          { key: 'surface', label: 'Surface' },
+          { key: 'origin', label: 'Origin' },
+          { key: 'title', label: 'Title' },
         ],
         rows.map((r) => ({
           usd: F.usd(r.usd),
@@ -305,41 +301,41 @@ function cmdReport() {
     rows = byDimension(db, dim, { since, surface, limit });
   } catch (e) {
     console.error(e.message);
-    console.error(`Verfuegbar: ${dimensionNames().join(', ')}`);
+    console.error(`Available: ${dimensionNames().join(', ')}`);
     db.close();
     process.exitCode = 1;
     return;
   }
 
-  // OTEL-Dimensionen sind nur so gut wie die Abdeckung - das muss dranstehen,
-  // sonst liest sich "(kein Skill) 100%" wie ein Befund statt wie fehlende Daten.
+  // OTEL dimensions are only as good as their coverage - saying so matters,
+  // otherwise "(no skill) 100%" reads like a finding instead of missing data.
   if (dimensionNeedsOtel(dim)) {
     const cov = otelCoverage(db, { since });
     if (cov.matched === 0) {
       console.log(
-        `Keine OTEL-Daten. Diese Auswertung braucht den Receiver:\n` +
-          `  ctm otel-setup    (env-Block einrichten)\n` +
-          `  ctm otel          (Receiver starten)\n` +
-          `Erfasst wird ab Aktivierung, rueckwirkend geht nicht.\n`
+        `No OTEL data. This breakdown needs the receiver:\n` +
+          `  ctm otel-setup    (set up the env block)\n` +
+          `  ctm otel          (start the receiver)\n` +
+          `Capture starts from activation onward; there is no retroactive data.\n`
       );
     } else {
       console.log(
-        `OTEL-Abdeckung: ${cov.matched} von ${cov.total} Requests ` +
-          `(${F.pct(cov.share, 0)}). Nicht abgedeckte Requests landen im Platzhalter.\n`
+        `OTEL coverage: ${cov.matched} of ${cov.total} requests ` +
+          `(${F.pct(cov.share, 0)}). Uncovered requests fall into the placeholder.\n`
       );
     }
   }
 
   const isTimeDim = ['day', 'week', 'hour'].includes(dim);
 
-  // Langen Schwanz zu einer Sammelzeile buendeln, statt ihn zu verschweigen.
+  // Bundle the long tail into one row rather than hiding it.
   let tail = null;
   const cap = limit || (isTimeDim ? 0 : 15);
   if (cap && rows.length > cap) {
     const rest = rows.slice(cap);
     const sumOf = (k) => rest.reduce((a, r) => a + (r[k] || 0), 0);
     tail = {
-      key: `(weitere ${rest.length})`,
+      key: `(${rest.length} more)`,
       usd: sumOf('usd'),
       requests: sumOf('requests'),
       tok_total: sumOf('tok_total'),
@@ -352,30 +348,30 @@ function cmdReport() {
     rows = rows.slice(0, cap);
   }
 
-  // Bei Zeit-Dimensionen chronologisch sortieren, sonst nach Kosten.
+  // Time dimensions sort chronologically, everything else by cost.
   if (isTimeDim) rows.sort((a, b) => String(a.key).localeCompare(String(b.key)));
 
   const max = Math.max(...rows.map((r) => r.usd), 0);
   const all = [...rows, ...(tail ? [tail] : [])];
-  console.log(`Aufschluesselung nach ${dim}`);
+  console.log(`Breakdown by ${dim}`);
 
-  // Mit --tokens die volle Token-Aufschluesselung statt nur der Summe.
+  // With --tokens the full breakdown instead of just the total.
   const cols = has('tokens')
     ? [
         { key: 'key', label: dim },
-        { key: 'usd', label: 'Kosten', align: 'r' },
-        { key: 'share', label: 'Anteil', align: 'r' },
+        { key: 'usd', label: 'Cost', align: 'r' },
+        { key: 'share', label: 'Share', align: 'r' },
         { key: 'tin', label: 'Input', align: 'r' },
         { key: 'tout', label: 'Output', align: 'r' },
-        { key: 'tcr', label: 'Cache-Read', align: 'r' },
-        { key: 'tcw', label: 'Cache-Write', align: 'r' },
-        { key: 'toks', label: 'Tokens ges.', align: 'r' },
+        { key: 'tcr', label: 'Cache read', align: 'r' },
+        { key: 'tcw', label: 'Cache write', align: 'r' },
+        { key: 'toks', label: 'Tokens total', align: 'r' },
       ]
     : [
         { key: 'key', label: dim },
-        { key: 'usd', label: 'Kosten', align: 'r' },
+        { key: 'usd', label: 'Cost', align: 'r' },
         { key: 'bar', label: '' },
-        { key: 'share', label: 'Anteil', align: 'r' },
+        { key: 'share', label: 'Share', align: 'r' },
         { key: 'req', label: 'Req', align: 'r' },
         { key: 'toks', label: 'Tokens', align: 'r' },
       ];
@@ -405,20 +401,20 @@ function cmdQuota() {
   const q = quotaReport(db, { since: String(flag('since', 'all')) });
 
   if (!q.latest) {
-    console.log('Keine Quota-Daten. Laeuft die Claude-Desktop-App auf diesem Rechner?');
+    console.log('No quota data. Is the Claude desktop app running on this machine?');
     db.close();
     return;
   }
 
   const ageMin = Math.round((Date.now() - q.latest.ts) / 60000);
-  console.log('Plan-Quota');
+  console.log('Plan quota');
   console.log(
-    `  5-Stunden-Fenster : ${String(q.latest.five_hour_pct).padStart(3)}%  ${F.bar(q.latest.five_hour_pct, 100, 30)}`
+    `  5-hour window : ${String(q.latest.five_hour_pct).padStart(3)}%  ${F.bar(q.latest.five_hour_pct, 100, 30)}`
   );
   console.log(
-    `  7-Tage-Fenster    : ${String(q.latest.seven_day_pct).padStart(3)}%  ${F.bar(q.latest.seven_day_pct, 100, 30)}`
+    `  7-day window  : ${String(q.latest.seven_day_pct).padStart(3)}%  ${F.bar(q.latest.seven_day_pct, 100, 30)}`
   );
-  console.log(`  Stand: vor ${ageMin} min (${F.dt(q.latest.ts)})`);
+  console.log(`  As of ${ageMin} min ago (${F.dt(q.latest.ts)})`);
 
   if (q.rateLimit) {
     const resets = q.rateLimit.resetsAt ? new Date(q.rateLimit.resetsAt * 1000) : null;
@@ -428,42 +424,42 @@ function cmdQuota() {
           `(in ${F.dur(resets.getTime() - Date.now())})`
       );
     }
-    if (q.rateLimit.isUsingOverage) console.log('  Achtung: Overage wird genutzt.');
+    if (q.rateLimit.isUsingOverage) console.log('  Warning: overage is being used.');
     if (q.rateLimit.overageStatus && q.rateLimit.overageStatus !== 'allowed') {
-      console.log(`  Overage-Status: ${q.rateLimit.overageStatus}`);
+      console.log(`  Overage status: ${q.rateLimit.overageStatus}`);
     }
   }
 
   if (q.burn && q.burn.n > 1) {
     const delta = q.burn.hi - q.burn.lo;
-    console.log(`  Burn-Rate (letzte Stunde): ${delta} Prozentpunkte`);
+    console.log(`  Burn rate (last hour): ${delta} percentage points`);
   }
 
-  console.log(`\n  Archiv: ${q.range.n} Samples, ${F.dt(q.range.first_ts)} - ${F.dt(q.range.last_ts)}`);
+  console.log(`\n  Archive: ${q.range.n} samples, ${F.dt(q.range.first_ts)} - ${F.dt(q.range.last_ts)}`);
 
   if (has('split')) {
-    console.log('\nQuota-Aufteilung (Prozentpunkte, nur positive Deltas)');
+    console.log('\nQuota breakdown (percentage points, positive deltas only)');
     const LABEL = {
       claude_code: 'Claude Code',
       cowork: 'Cowork',
-      mixed: 'Code + Cowork gleichzeitig',
-      chat_design: 'claude.ai Chat / Design (Residual)',
-      idle: 'kein Verbrauch',
-      reset: 'Fenster-Reset',
-      unknown: 'keine Daten (App war zu)',
+      mixed: 'Code + Cowork concurrently',
+      chat_design: 'claude.ai chat / Design (residual)',
+      idle: 'no consumption',
+      reset: 'window reset',
+      unknown: 'no data (app was closed)',
     };
     const rel = q.split.filter((r) => r.key !== 'idle' && r.key !== 'reset');
     const totalPp = rel.reduce((a, r) => a + r.pp, 0);
     console.log(
       F.table(
         [
-          { key: 'label', label: 'Zuordnung' },
+          { key: 'label', label: 'Attribution' },
           { key: 'pp', label: 'pp', align: 'r' },
           { key: 'bar', label: '' },
-          { key: 'share', label: 'Anteil', align: 'r' },
-          { key: 'usd', label: 'Kosten', align: 'r' },
+          { key: 'share', label: 'Share', align: 'r' },
+          { key: 'usd', label: 'Cost', align: 'r' },
           { key: 'toks', label: 'Tokens', align: 'r' },
-          { key: 'iv', label: 'Intervalle', align: 'r' },
+          { key: 'iv', label: 'Intervals', align: 'r' },
         ],
         q.split.map((r) => {
           const meta = r.key === 'idle' || r.key === 'reset' || r.key === 'unknown';
@@ -473,9 +469,9 @@ function cmdQuota() {
             pp: meta ? '-' : r.pp.toFixed(0),
             bar: meta ? '' : F.bar(r.pp, Math.max(...rel.map((x) => x.pp), 1), 18),
             share: meta ? '-' : F.pct(r.pp / Math.max(1e-9, totalPp), 0),
-            // Fuer das Residual gibt es keine gemessenen Tokens/Kosten - nur
-            // die Hochrechnung weiter unten.
-            usd: meta ? '-' : residual ? '(geschaetzt)' : F.usd(r.usd),
+            // The residual has no measured tokens or cost - only the
+            // extrapolation printed below.
+            usd: meta ? '-' : residual ? '(estimated)' : F.usd(r.usd),
             toks: meta || residual ? '-' : F.toks(r.toks),
             iv: r.intervals,
           };
@@ -485,17 +481,15 @@ function cmdQuota() {
     const chat = q.split.find((r) => r.key === 'chat_design');
     if (chat && q.ppPerUsd > 0) {
       console.log(
-        `\n  Schaetzung: ${chat.pp.toFixed(0)} pp Chat/Design entsprechen grob ` +
-          `${F.usd(chat.pp / q.ppPerUsd)} API-Aequivalent (Faktor ${q.ppPerUsd.toFixed(2)} pp/$).`
+        `\n  Estimate: ${chat.pp.toFixed(0)} pp of chat/Design correspond to roughly ` +
+          `${F.usd(chat.pp / q.ppPerUsd)} API-equivalent (factor ${q.ppPerUsd.toFixed(2)} pp/$).`
       );
-      console.log('  Das ist eine Hochrechnung, kein Messwert - Quota-% ist nicht linear in Tokens.');
+      console.log('  This is an extrapolation, not a measurement - quota % is not linear in tokens.');
     }
     const unk = q.split.find((r) => r.key === 'unknown');
     if (unk && unk.intervals) {
-      console.log(
-        `\n  ${unk.intervals} Intervalle ohne Daten: in diesen Fenstern war die Desktop-App zu,`
-      );
-      console.log('  dort ist keine Aussage moeglich (weder lokal noch Chat).');
+      console.log(`\n  ${unk.intervals} intervals without data: the desktop app was closed then,`);
+      console.log('  so nothing can be said about those windows (neither local nor chat).');
     }
   }
 
@@ -510,21 +504,21 @@ function cmdDashboard() {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, buildDashboardPage(db, { since }), 'utf8');
   const kb = (fs.statSync(out).size / 1024).toFixed(0);
-  console.log(`Dashboard geschrieben: ${out}  (${kb} kB, self-contained)`);
+  console.log(`Dashboard written: ${out}  (${kb} kB, self-contained)`);
   db.close();
 }
 
 async function cmdWatch() {
   const everyS = Math.max(10, Number(flag('every', 30)) || 30);
-  console.log(`Live-Monitor, Aktualisierung alle ${everyS}s. Abbruch mit Ctrl+C.\n`);
+  console.log(`Live monitor, refreshing every ${everyS}s. Stop with Ctrl+C.\n`);
 
   const render = () => {
-    // Inkrementell nachladen - liest nur neu angehaengte Bytes.
+    // Incremental reload - reads only newly appended bytes.
     runIngest({ log: () => {} });
     const db = openDb(flag('db', DEFAULT_DB));
     const q = quotaReport(db, { since: 'all' });
     const today = summary(db, { since: '24h' });
-    const now = new Date().toLocaleTimeString('de-DE');
+    const now = new Date().toLocaleTimeString();
 
     const lines = [];
     lines.push(`  ${now}`);
@@ -532,27 +526,27 @@ async function cmdWatch() {
       const fh = q.latest.five_hour_pct;
       const sd = q.latest.seven_day_pct;
       const mark = (v) => (v >= 90 ? '  !!' : v >= 75 ? '  !' : '');
-      lines.push(`  5h-Fenster  ${String(fh).padStart(3)}%  ${F.bar(fh, 100, 28)}${mark(fh)}`);
-      lines.push(`  7d-Fenster  ${String(sd).padStart(3)}%  ${F.bar(sd, 100, 28)}${mark(sd)}`);
+      lines.push(`  5h window  ${String(fh).padStart(3)}%  ${F.bar(fh, 100, 28)}${mark(fh)}`);
+      lines.push(`  7d window  ${String(sd).padStart(3)}%  ${F.bar(sd, 100, 28)}${mark(sd)}`);
       if (q.rateLimit?.resetsAt) {
         const reset = q.rateLimit.resetsAt * 1000;
         lines.push(`  Reset in ${F.dur(reset - Date.now())}`);
       }
       const age = Math.round((Date.now() - q.latest.ts) / 60000);
-      if (age > 15) lines.push(`  (Quota-Stand ist ${age} min alt - App laeuft moeglicherweise nicht)`);
+      if (age > 15) lines.push(`  (quota reading is ${age} min old - the app may not be running)`);
     } else {
-      lines.push('  Keine Quota-Daten.');
+      lines.push('  No quota data.');
     }
     if (today?.requests) {
       lines.push(
-        `  Letzte 24h   ${F.usd(today.usd)}  ${today.requests} Requests  ${F.toks(today.tok_total)} Tokens`
+        `  Last 24h   ${F.usd(today.usd)}  ${today.requests} requests  ${F.toks(today.tok_total)} tokens`
       );
     }
     db.close();
 
-    // Bildschirm loeschen und neu zeichnen (ohne Fremdbibliothek).
+    // Clear the screen and redraw (without a third-party library).
     process.stdout.write('\x1b[2J\x1b[H');
-    console.log('Claude Token Monitor - live\n');
+    console.log('Claude Usage Dashboard - live\n');
     console.log(lines.join('\n'));
   };
 
@@ -560,15 +554,15 @@ async function cmdWatch() {
   const timer = setInterval(render, everyS * 1000);
   process.on('SIGINT', () => {
     clearInterval(timer);
-    console.log('\nBeendet.');
+    console.log('\nStopped.');
     process.exit(0);
   });
 }
 
 function cmdServe() {
   const port = Number(flag('port', 8791)) || 8791;
-  // Standard 5 Minuten: der Verbrauch aendert sich nicht sekundenweise, und
-  // der Prozess laeuft dauerhaft im Hintergrund.
+  // Default 5 minutes: usage does not change second by second, and the process
+  // runs continuously in the background.
   const every = Math.max(10, Number(flag('every', 300)) || 300);
   const srv = startDashboardServer({
     port,
@@ -578,10 +572,10 @@ function cmdServe() {
     ingest: !has('no-ingest'),
     log: makeLog(flag('log', null)),
   });
-  if (!flag('log', null)) srv.server.on('listening', () => console.log('  Beenden mit Ctrl+C.'));
+  if (!flag('log', null)) srv.server.on('listening', () => console.log('  Stop with Ctrl+C.'));
   process.on('SIGINT', () => {
     srv.close();
-    console.log('\nBeendet.');
+    console.log('\nStopped.');
     process.exit(0);
   });
 }
@@ -594,8 +588,8 @@ function cmdOtel() {
 
   const st = currentStatus();
   if (!st.enabled) {
-    log('Hinweis: Telemetrie ist in ~/.claude/settings.json noch nicht aktiv.');
-    if (!background) console.log('         "ctm otel-setup" zeigt den noetigen env-Block.\n');
+    log('Note: telemetry is not yet enabled in ~/.claude/settings.json.');
+    if (!background) console.log('      "ctm otel-setup" shows the required env block.\n');
   }
 
   let timer = null;
@@ -609,18 +603,18 @@ function cmdOtel() {
     },
   });
 
-  // Statusanzeige erst starten, wenn der Port wirklich gebunden ist - sonst
-  // tickt sie weiter, obwohl der Server gar nicht laeuft.
+  // Only start the status display once the port is actually bound - otherwise
+  // it keeps ticking while the server isn't even running.
   server.on('listening', () => {
     if (background) {
-      // Im Hintergrund nur eine Zusammenfassung, wenn sich etwas getan hat -
-      // eine Statuszeile im Sekundentakt wuerde das Logfile vollschreiben.
+      // In the background only a summary when something changed - a status line
+      // every second would fill up the log file.
       let last = -1;
       timer = setInterval(() => {
         const total = stats.apiRequests + stats.events;
         if (total !== last) {
           log(
-            `empfangen: ${stats.apiRequests} api_request, ${stats.events} Events, ${stats.errors} Fehler`
+            `received: ${stats.apiRequests} api_request, ${stats.events} events, ${stats.errors} errors`
           );
           last = total;
         }
@@ -628,18 +622,18 @@ function cmdOtel() {
       if (timer.unref) timer.unref();
       return;
     }
-    console.log('  Beenden mit Ctrl+C.\n');
+    console.log('  Stop with Ctrl+C.\n');
     timer = setInterval(() => {
       process.stdout.write(
-        `\r  api_request: ${stats.apiRequests}   sonstige Events: ${stats.events}   ` +
-          `Fehler: ${stats.errors}   `
+        `\r  api_request: ${stats.apiRequests}   other events: ${stats.events}   ` +
+          `errors: ${stats.errors}   `
       );
     }, 2000);
   });
 
   process.on('SIGINT', () => {
     if (timer) clearInterval(timer);
-    log(`beendet. Empfangen: ${JSON.stringify(stats)}`);
+    log(`stopped. Received: ${JSON.stringify(stats)}`);
     process.exit(0);
   });
 }
@@ -651,55 +645,51 @@ function cmdOtelSetup() {
 
   if (has('status')) {
     console.log(`settings.json: ${SETTINGS_FILE}`);
-    console.log(`  vorhanden : ${st.exists ? 'ja' : 'nein'}`);
-    console.log(`  Telemetrie: ${st.enabled ? 'aktiv' : 'nicht aktiv'}`);
-    if (st.endpoint) console.log(`  Endpunkt  : ${st.endpoint}`);
-    for (const m of st.mismatches) console.log(`  abweichend: ${m.key} = ${m.is} (erwartet ${m.soll})`);
+    console.log(`  exists   : ${st.exists ? 'yes' : 'no'}`);
+    console.log(`  telemetry: ${st.enabled ? 'enabled' : 'not enabled'}`);
+    if (st.endpoint) console.log(`  endpoint : ${st.endpoint}`);
+    for (const m of st.mismatches) console.log(`  differs  : ${m.key} = ${m.is} (expected ${m.soll})`);
     return;
   }
 
   if (has('remove')) {
     const r = removeSettings();
-    console.log(
-      r.changed
-        ? `Telemetrie-Variablen entfernt. Backup: ${r.backup}`
-        : 'Nichts zu entfernen.'
-    );
-    console.log('Claude Code neu starten, damit die Aenderung greift.');
+    console.log(r.changed ? `Telemetry variables removed. Backup: ${r.backup}` : 'Nothing to remove.');
+    console.log('Restart Claude Code for the change to take effect.');
     return;
   }
 
   if (has('write')) {
     const r = applySettings({ port });
-    console.log(`env-Block in ${r.file} geschrieben.`);
-    if (r.backup) console.log(`Backup der vorherigen Datei: ${r.backup}`);
-    console.log('\nDamit es greift:');
-    console.log('  1. "ctm otel" starten (Receiver muss laufen, bevor Sessions Daten senden)');
-    console.log('  2. Claude Code / die Desktop-App neu starten');
-    console.log('\nRueckgaengig mit: ctm otel-setup --remove');
+    console.log(`env block written to ${r.file}.`);
+    if (r.backup) console.log(`Backup of the previous file: ${r.backup}`);
+    console.log('\nTo make it take effect:');
+    console.log('  1. start "ctm otel" (the receiver must run before sessions send data)');
+    console.log('  2. restart Claude Code / the desktop app');
+    console.log('\nUndo with: ctm otel-setup --remove');
     return;
   }
 
-  console.log('Damit Claude Code Telemetrie sendet, muss dieser Block in');
-  console.log(`${SETTINGS_FILE} stehen:\n`);
+  console.log('For Claude Code to send telemetry, this block must be in');
+  console.log(`${SETTINGS_FILE}:\n`);
   console.log(JSON.stringify({ env }, null, 2));
-  console.log('\nShell-Variablen reichen nicht - die Desktop-App erbt keine Shell-Umgebung.');
-  console.log('\n  ctm otel-setup --write    Block automatisch eintragen (mit Backup)');
-  console.log('  ctm otel-setup --status   aktuellen Zustand pruefen');
-  console.log('  ctm otel-setup --remove   wieder entfernen');
-  console.log('\nWas das bringt: die Events tragen skill.name, agent.name, mcp_server.name');
-  console.log('und query_source - eine Zuordnung, die in den Transkripten fehlt.');
-  console.log('Erfasst wird nur ab Aktivierung und nur Claude Code, nicht Cowork.');
+  console.log('\nShell variables are not enough - the desktop app inherits no shell environment.');
+  console.log('\n  ctm otel-setup --write    write the block automatically (with backup)');
+  console.log('  ctm otel-setup --status   check the current state');
+  console.log('  ctm otel-setup --remove   remove it again');
+  console.log('\nWhat this buys you: the events carry skill.name, agent.name, mcp_server.name');
+  console.log('and query_source - attribution that the transcripts do not contain.');
+  console.log('Capture starts from activation onward and covers Claude Code only, not Cowork.');
 }
 
 function cmdAutostart() {
   if (process.platform !== 'win32') {
-    console.error('Autostart ist derzeit nur fuer Windows umgesetzt.');
+    console.error('Autostart is currently implemented for Windows only.');
     process.exitCode = 1;
     return;
   }
 
-  // Standard ist der Receiver; das Dashboard nur auf ausdrueckliche Ansage.
+  // The receiver is the default; the dashboard only when asked for explicitly.
   const keys = has('with-dashboard') ? ['otel', 'dashboard'] : has('dashboard-only') ? ['dashboard'] : ['otel'];
   const opts = {
     otelPort: Number(flag('port', 4318)) || 4318,
@@ -710,7 +700,7 @@ function cmdAutostart() {
   if (has('remove')) {
     for (const k of ['otel', 'dashboard']) {
       const r = removeTask(k);
-      console.log(r.removed ? `Entfernt: ${r.name}` : `Nicht vorhanden: ${r.name}`);
+      console.log(r.removed ? `Removed: ${r.name}` : `Not present: ${r.name}`);
     }
     return;
   }
@@ -719,23 +709,23 @@ function cmdAutostart() {
     for (const k of ['otel', 'dashboard']) {
       const s = taskStatus(k);
       if (!s.exists) {
-        console.log(`${s.name}: nicht eingerichtet`);
+        console.log(`${s.name}: not installed`);
         continue;
       }
-      console.log(`${s.name}: ${s.status || 'vorhanden'}`);
-      if (s.lastRun) console.log(`  zuletzt gelaufen: ${s.lastRun} (Ergebnis ${s.lastResult ?? '?'})`);
+      console.log(`${s.name}: ${s.status || 'present'}`);
+      if (s.lastRun) console.log(`  last run: ${s.lastRun} (result ${s.lastResult ?? '?'})`);
     }
-    console.log('\n  ctm autostart --install [--with-dashboard]   einrichten');
-    console.log('  ctm autostart --run                          jetzt starten');
-    console.log('  ctm autostart --remove                       entfernen');
-    console.log(`\n  Logdateien: ${LOG_DIR}`);
+    console.log('\n  ctm autostart --install [--with-dashboard]   install');
+    console.log('  ctm autostart --run                          start now');
+    console.log('  ctm autostart --remove                       remove');
+    console.log(`\n  Log files: ${LOG_DIR}`);
     return;
   }
 
   if (has('run')) {
     for (const k of keys) {
       const r = runTaskNow(k);
-      console.log(r.started ? `Gestartet: ${r.name}` : `Start fehlgeschlagen: ${r.name}\n${r.out}`);
+      console.log(r.started ? `Started: ${r.name}` : `Failed to start: ${r.name}\n${r.out}`);
     }
     return;
   }
@@ -743,37 +733,37 @@ function cmdAutostart() {
   for (const k of keys) {
     try {
       const r = installTask(k, opts);
-      console.log(`Eingerichtet: ${r.name}`);
+      console.log(`Installed: ${r.name}`);
       console.log(`  Log: ${r.log}`);
     } catch (e) {
-      console.error(`Fehler bei ${TASKS[k].name}: ${e.message}`);
+      console.error(`Error for ${TASKS[k].name}: ${e.message}`);
       process.exitCode = 1;
       return;
     }
   }
-  console.log('\nStartet ab jetzt 20 Sekunden nach jedem Login, ohne sichtbares Fenster.');
-  console.log('Prioritaet unter normal, Neustart bei Absturz (3 Versuche im Minutenabstand).');
-  console.log('\n  Jetzt sofort starten:  ctm autostart --run');
-  console.log('  Zustand pruefen:       ctm autostart --status');
+  console.log('\nStarts 20 seconds after every login from now on, with no visible window.');
+  console.log('Priority below normal, restart on crash (3 attempts, one minute apart).');
+  console.log('\n  Start right now:  ctm autostart --run');
+  console.log('  Check state:      ctm autostart --status');
 }
 
 function cmdHelp() {
-  console.log(`ctm - Claude Token Monitor
+  console.log(`ctm - Claude Usage Dashboard
 
-  ctm ingest              Alle Quellen einlesen (inkrementell)
-  ctm verify              Preistabelle gegen Anthropics Kostenangaben pruefen
-  ctm calibrate [--force] Unbekannte Modellpreise aus Ground Truth fitten
-  ctm recost              Kosten mit aktueller Preistabelle neu rechnen
-  ctm report [...]        Auswertungen (siehe ctm report --help)
-  ctm quota [--split]     Plan-Quota, Reset, Burn-Rate, Aufteilung
-  ctm dashboard           HTML-Datei erzeugen (statisch, out/dashboard.html)
-  ctm serve [--every s]   Live-Dashboard: laedt nach und aktualisiert sich selbst
-  ctm watch [--every s]   Live-Monitor im Terminal
-  ctm otel [--port n]     OTLP-Receiver fuer Skill-/MCP-Attribution
-  ctm otel-setup          env-Block fuer settings.json (--write/--status/--remove)
-  ctm autostart           Beim Login starten (--install/--run/--status/--remove)
+  ctm ingest              Read all sources (incremental)
+  ctm verify              Check the price table against Anthropic's cost figures
+  ctm calibrate [--force] Fit unknown model prices from ground truth
+  ctm recost              Recompute costs with the current price table
+  ctm report [...]        Breakdowns (see ctm report --help)
+  ctm quota [--split]     Plan quota, reset, burn rate, attribution
+  ctm dashboard           Write a static HTML file (out/dashboard.html)
+  ctm serve [--every s]   Live dashboard: reloads and refreshes itself
+  ctm watch [--every s]   Live monitor in the terminal
+  ctm otel [--port n]     OTLP receiver for skill/MCP attribution
+  ctm otel-setup          env block for settings.json (--write/--status/--remove)
+  ctm autostart           Start at login (--install/--run/--status/--remove)
 
-Zeitraum ueberall mit --since 24h | 7d | 30d | all
+Time range everywhere with --since 24h | 7d | 30d | all
 `);
 }
 

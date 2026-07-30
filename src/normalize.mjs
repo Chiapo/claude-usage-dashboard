@@ -1,8 +1,8 @@
-// Wandelt rohe Transkript-Zeilen in Faktentabellen-Zeilen um.
+// Turns raw transcript lines into fact-table rows.
 
 import { tokensOf, costOf } from './pricing.mjs';
 
-/** Synthetische Modelle sind lokale Fehlermeldungen - keine echten Kosten. */
+/** Synthetic models are local error messages - no real cost. */
 export const SYNTHETIC_MODEL = '<synthetic>';
 
 export function isBillableAssistantLine(rec) {
@@ -17,9 +17,9 @@ export function isBillableAssistantLine(rec) {
 }
 
 /**
- * Der Dedup-Key. Transkripte haengen dieselbe Assistant-Message mehrfach an
- * (gemessen: 2855 Zeilen -> 1484 eindeutige). requestId+messageId ist global
- * eindeutig; messageId allein reicht nicht, requestId allein auch nicht.
+ * The dedup key. Transcripts append the same assistant message more than once
+ * (measured: 2855 lines -> 1484 unique). requestId+messageId is globally
+ * unique; messageId alone is not enough, and neither is requestId alone.
  */
 export function dedupKey(rec) {
   const rid = rec.requestId || '-';
@@ -33,7 +33,7 @@ function toEpochMs(ts) {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Projektname aus einem cwd ableiten (letzte zwei Pfadsegmente). */
+/** Derive a project name from a cwd (last two path segments). */
 export function projectOf(cwd) {
   if (!cwd) return null;
   const parts = String(cwd).split(/[\\/]+/).filter(Boolean);
@@ -42,7 +42,7 @@ export function projectOf(cwd) {
 }
 
 /**
- * @param {object} rec  rohe Transkript-Zeile
+ * @param {object} rec  raw transcript line
  * @param {{surface:string, sourceFile:string, sessionIdFallback?:string}} ctx
  */
 export function toRequestRow(rec, ctx) {

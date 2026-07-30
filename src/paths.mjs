@@ -1,8 +1,8 @@
-// Loest alle Datenquellen-Wurzeln zur Laufzeit auf.
-// Bei der Store-Variante steckt das Datenverzeichnis unter einer Paket-ID, die
-// sich mit jeder Installation unterscheidet. Sie wird per Glob gesucht und nie
-// hart verdrahtet, damit das Tool auf fremden Rechnern und nach App-Updates
-// weiter funktioniert.
+// Resolves all data source roots at runtime.
+// On the store variant the data directory sits under a package id that differs
+// per installation. It is found by glob and never hard-coded, so the tool keeps
+// working on other machines and after app updates.
+
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,13 +14,13 @@ function existing(...candidates) {
   return candidates.filter((p) => p && fs.existsSync(p));
 }
 
-/** Verzeichnisse, die die Claude-Desktop-App als "Roaming/Claude" nutzt. */
+/** Directories the Claude desktop app uses as its "Roaming/Claude" folder. */
 function desktopAppRoots() {
   const roots = [];
   const localAppData = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
   const roaming = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming');
 
-  // 1) Windows-Store-Variante: %LOCALAPPDATA%\Packages\Claude*\LocalCache\Roaming\Claude
+  // 1) Windows store variant: under %LOCALAPPDATA%\Packages\Claude*
   const packages = path.join(localAppData, 'Packages');
   if (fs.existsSync(packages)) {
     let entries = [];
@@ -36,10 +36,10 @@ function desktopAppRoots() {
     }
   }
 
-  // 2) Klassische Electron-Installation
+  // 2) Classic Electron installation
   roots.push(path.join(roaming, 'Claude'));
 
-  // 3) macOS / Linux, falls das Tool mal dort laufen soll
+  // 3) macOS / Linux, in case the tool should run there some day
   roots.push(path.join(HOME, 'Library', 'Application Support', 'Claude'));
   roots.push(path.join(HOME, '.config', 'Claude'));
 
@@ -47,10 +47,10 @@ function desktopAppRoots() {
 }
 
 /**
- * Bei Windows-Store-Apps ist LocalCache\Roaming\Claude ein Redirect auf
- * %APPDATA%\Claude - beide Pfade zeigen auf dieselben Dateien. Ohne diese
- * Entdopplung wird jede Datei zweimal geparst (Ergebnis bleibt korrekt, weil
- * der Dedup-Key in der DB greift, aber es kostet die doppelte Zeit).
+ * On Windows store apps two different paths point at the same files. Without
+ * this de-duplication every file would be parsed twice (the result stays
+ * correct because the dedup key in the database catches it, but it costs
+ * twice the runtime).
  */
 function dedupeRoots(roots) {
   const MARKERS = ['plan-usage-history.json', 'config.json', 'bridge-state.json'];
@@ -66,11 +66,11 @@ function dedupeRoots(roots) {
         fp = `${marker}:${st.size}:${Math.floor(st.mtimeMs)}:${Math.floor(st.birthtimeMs)}`;
         break;
       } catch {
-        /* naechster Marker */
+        /* try the next marker */
       }
     }
     if (fp === null) {
-      // Keine Marker -> nicht vergleichbar, konservativ behalten.
+      // No markers -> not comparable, keep it to be safe.
       out.push(root);
       continue;
     }
@@ -82,8 +82,8 @@ function dedupeRoots(roots) {
 }
 
 /**
- * Alle Quellpfade. Jedes Feld ist ein Array, weil mehrere Installationen
- * (z.B. Store-App + klassische App) parallel existieren koennen.
+ * All source paths. Every field is an array because several installations
+ * (e.g. store app + classic app) can exist side by side.
  */
 export function resolvePaths() {
   const appRoots = desktopAppRoots();
@@ -93,9 +93,9 @@ export function resolvePaths() {
   return {
     home: HOME,
     claudeHome,
-    // A) Claude-Code-Transkripte
+    // A) Claude Code transcripts
     codeTranscriptRoots: existing(path.join(claudeHome, 'projects')),
-    // B) Claude-Code-Session-Metadaten
+    // B) Claude Code session metadata
     codeSessionRoots: appRoots
       .map((r) => path.join(r, 'claude-code-sessions'))
       .filter((p) => fs.existsSync(p)),
@@ -103,7 +103,7 @@ export function resolvePaths() {
     coworkRoots: appRoots
       .map((r) => path.join(r, 'local-agent-mode-sessions'))
       .filter((p) => fs.existsSync(p)),
-    // F) Plan-Quota-Historie
+    // F) plan quota history
     planUsageFiles: appRoots
       .map((r) => path.join(r, 'plan-usage-history.json'))
       .filter((p) => fs.existsSync(p)),
@@ -111,7 +111,7 @@ export function resolvePaths() {
   };
 }
 
-/** Rekursiver Datei-Walk mit Tiefenlimit und Verzeichnis-Filter. */
+/** Recursive file walk with a depth limit and a directory filter. */
 export function walkFiles(root, { maxDepth = 12, match, skipDir } = {}) {
   const out = [];
   if (!root || !fs.existsSync(root)) return out;
@@ -139,7 +139,7 @@ export function walkFiles(root, { maxDepth = 12, match, skipDir } = {}) {
   return out;
 }
 
-/** Verzeichnisse, die beim Walk nie interessant sind (Chromium-Caches etc.). */
+/** Directories that are never interesting during a walk (Chromium caches etc.). */
 export const SKIP_DIRS = new Set([
   'node_modules',
   'Cache',
@@ -160,9 +160,9 @@ export const SKIP_DIRS = new Set([
 export const skipDefault = (name) => SKIP_DIRS.has(name);
 
 /**
- * Ein einziger Durchgang durch die Verzeichnisse statt einer pro Quelle.
- * Das Cowork-Verzeichnis enthaelt ueber tausend Dateien - es dreimal zu
- * durchlaufen war der groesste Posten im Leerlauf.
+ * A single pass over the directories instead of one per source. The Cowork
+ * directory holds over a thousand files - traversing it three times was the
+ * biggest cost while idle.
  */
 export function scanSources(paths) {
   const out = { transcripts: [], audit: [], sessionMeta: [] };

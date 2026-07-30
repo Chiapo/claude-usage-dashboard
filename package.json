@@ -1,9 +1,10 @@
 {
-  "name": "claude-token-monitor",
+  "name": "claude-usage-dashboard",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Lokales Usage-Monitoring fuer Claude Code, Cowork und Plan-Quota. Keine Dependencies.",
+  "description": "Local usage monitoring for Claude Code, Cowork and plan quota. Zero dependencies.",
+  "license": "MIT",
   "bin": {
     "ctm": "./bin/ctm.mjs"
   },

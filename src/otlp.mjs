@@ -1,6 +1,6 @@
-// OTLP-Dekodierung fuer Logs (Events). Unterstuetzt beide Transportformate,
-// weil nicht sicher ist, welches die CLI verwendet: http/protobuf ist der
-// Standard, http/json erlaubt die Spezifikation ebenfalls.
+// OTLP decoding for logs (events). Supports both transport formats, because
+// it is not certain which one the CLI uses: http/protobuf is the default,
+// and the specification permits http/json as well.
 
 import { decodeMessage, attrsOf, anyValue, fixed64, str } from './protobuf.mjs';
 
@@ -38,7 +38,7 @@ export function decodeLogsProtobuf(buf) {
   return out;
 }
 
-/** OTLP/JSON verwendet camelCase und getypte Value-Objekte. */
+/** OTLP/JSON uses camelCase and typed value objects. */
 function jsonAttrs(list) {
   const o = {};
   for (const kv of list || []) {
@@ -82,7 +82,7 @@ export function decodeLogsJson(obj) {
   return out;
 }
 
-/** Waehlt anhand des Content-Type das Format. */
+/** Picks the format based on the content type. */
 export function decodeLogs(buf, contentType = '') {
   const ct = String(contentType).toLowerCase();
   if (ct.includes('json')) {
@@ -91,7 +91,7 @@ export function decodeLogs(buf, contentType = '') {
   if (ct.includes('protobuf') || ct.includes('x-protobuf') || ct === '') {
     return decodeLogsProtobuf(buf);
   }
-  // Unbekannter Typ: erst JSON versuchen, dann protobuf.
+  // Unknown type: try JSON first, then protobuf.
   try {
     return decodeLogsJson(JSON.parse(buf.toString('utf8')));
   } catch {
@@ -102,8 +102,8 @@ export function decodeLogs(buf, contentType = '') {
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
 /**
- * Formt einen api_request-Event in eine Zeile fuer `otel_requests`.
- * Die Attributnamen stammen aus der Claude-Code-Telemetriedoku.
+ * Shapes an api_request event into a row for `otel_requests`.
+ * The attribute names come from the Claude Code telemetry documentation.
  */
 export function toOtelRequestRow(rec) {
   const a = rec.attrs || {};
@@ -139,7 +139,7 @@ export function toOtelRequestRow(rec) {
   ];
 }
 
-/** Stabile ID fuer sonstige Events, damit ein erneuter Export nicht dupliziert. */
+/** Stable id for other events, so a repeated export does not duplicate them. */
 export function eventUuid(rec) {
   const a = rec.attrs || {};
   const sid = a['session.id'] || a.session_id || 'na';

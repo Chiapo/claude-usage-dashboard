@@ -1,8 +1,8 @@
-// Erzeugt den env-Block fuer ~/.claude/settings.json.
+// Builds the env block for ~/.claude/settings.json.
 //
-// Shell-Variablen reichen nicht: Claude Code laeuft hier ueber die Desktop-App
-// (und Cowork zusaetzlich in einer VM), die keine Shell-Umgebung erbt. Der
-// env-Block in settings.json ist der Weg, der die Sessions tatsaechlich erreicht.
+// Shell variables are not enough: Claude Code runs through the desktop app
+// (and Cowork additionally in a VM), which inherits no shell environment. The
+// env block in settings.json is the path that actually reaches sessions.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,8 +14,8 @@ export function otelEnv({ port = 4318 } = {}) {
   return {
     CLAUDE_CODE_ENABLE_TELEMETRY: '1',
     OTEL_LOGS_EXPORTER: 'otlp',
-    // Metriken sind Aggregate ohne Request-Bezug - die Attribution steckt in
-    // den Log-Events. Aus lassen spart Overhead.
+    // Metrics are aggregates with no per-request link - the attribution lives
+    // in the log events. Leaving them off saves overhead.
     OTEL_METRICS_EXPORTER: 'none',
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
     OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${port}`,
@@ -31,7 +31,7 @@ export function readSettings(file = SETTINGS_FILE) {
   }
 }
 
-/** Fuegt den env-Block ein, ohne bestehende Schluessel zu verlieren. */
+/** Inserts the env block without losing existing keys. */
 export function applySettings({ port = 4318, file = SETTINGS_FILE } = {}) {
   const existing = readSettings(file) || {};
   const before = JSON.stringify(existing, null, 2);
@@ -46,7 +46,7 @@ export function applySettings({ port = 4318, file = SETTINGS_FILE } = {}) {
   return { file, backup: fs.existsSync(backup) ? backup : null, before, after: JSON.stringify(next, null, 2) };
 }
 
-/** Entfernt die von uns gesetzten Variablen wieder. */
+/** Removes the variables we set. */
 export function removeSettings({ file = SETTINGS_FILE } = {}) {
   const existing = readSettings(file);
   if (!existing || !existing.env) return { file, changed: false };

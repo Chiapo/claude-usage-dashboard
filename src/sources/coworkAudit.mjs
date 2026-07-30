@@ -1,8 +1,8 @@
-// Quelle D: Cowork-Audit-Logs (audit.jsonl je Session).
+// Source D: Cowork audit logs (one audit.jsonl per session).
 //
-// Diese Logs enthalten Anthropics eigene Kostenrechnung (total_cost_usd und
-// modelUsage[].costUSD). Sie sind der Ground Truth fuer die Preistabelle und
-// werden NIEMALS in Kostensummen addiert - die Faktentabelle bleibt `requests`.
+// These logs carry Anthropic's own cost figures (total_cost_usd and
+// modelUsage[].costUSD). They are the ground truth for the price table and are
+// NEVER added into cost sums - `requests` stays the fact table.
 
 import { scanSources } from '../paths.mjs';
 import { readJsonlDelta } from '../jsonl.mjs';
@@ -81,7 +81,7 @@ export function ingestCoworkAudit(db, stmts, paths, { log = () => {}, files = nu
       if (!EVENT_KINDS.has(kind)) continue;
       if (!rec.uuid) continue;
 
-      // Bei thinking_tokens nur den Delta-Wert behalten, nicht das ganze Objekt.
+      // For thinking_tokens keep only the delta, not the whole object.
       const data =
         kind === 'thinking_tokens'
           ? { estimated_tokens: rec.estimated_tokens, delta: rec.estimated_tokens_delta }
@@ -98,8 +98,8 @@ export function ingestCoworkAudit(db, stmts, paths, { log = () => {}, files = nu
 
   if (stats.filesChanged > 0) {
     log(
-      `  Cowork-Audit: ${stats.filesChanged} geaendert, ${stats.turns} Turns, ` +
-        `${stats.events} Events, Ground Truth $${stats.groundTruthUsd.toFixed(2)}`
+      `  Cowork audit: ${stats.filesChanged} changed, ${stats.turns} turns, ` +
+        `${stats.events} events, ground truth $${stats.groundTruthUsd.toFixed(2)}`
     );
   }
   return stats;

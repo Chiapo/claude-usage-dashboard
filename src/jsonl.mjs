@@ -1,6 +1,6 @@
-// Inkrementelles JSONL-Lesen: liest nur die seit dem letzten Lauf angehaengten
-// Bytes und behandelt eine unvollstaendige letzte Zeile korrekt (die Datei kann
-// gerade beschrieben werden, waehrend wir lesen).
+// Incremental JSONL reading: reads only the bytes appended since the last run
+// and handles an incomplete final line correctly (the file may be written to
+// while we are reading it).
 
 import fs from 'node:fs';
 
@@ -21,12 +21,12 @@ export function readJsonlDelta(file, state) {
   const mtimeMs = Math.floor(st.mtimeMs);
   let offset = state?.offset || 0;
 
-  // Unveraendert -> gar nicht anfassen.
+  // Unchanged -> do not touch it at all.
   if (state && state.size === size && state.mtime_ms === mtimeMs) {
     return { skipped: true, records: [], offset, size, mtimeMs, parseErrors: 0 };
   }
 
-  // Datei wurde gekuerzt/rotiert -> von vorn lesen.
+  // File was truncated or rotated -> read from the start.
   if (offset > size) offset = 0;
   if (offset === size) {
     return { skipped: false, records: [], offset, size, mtimeMs, parseErrors: 0 };
@@ -44,12 +44,12 @@ export function readJsonlDelta(file, state) {
 
   const text = buf.subarray(0, read).toString('utf8');
 
-  // Letzte Zeile nur verarbeiten, wenn sie mit \n abgeschlossen ist.
+  // Only process the last line when it is terminated by \n.
   const lastNl = text.lastIndexOf('\n');
   let consumable = text;
   let consumedBytes = read;
   if (lastNl === -1) {
-    // Keine vollstaendige Zeile im Delta -> Offset nicht bewegen.
+    // No complete line in the delta -> do not advance the offset.
     return { skipped: false, records: [], offset, size, mtimeMs, parseErrors: 0 };
   }
   if (lastNl !== text.length - 1) {

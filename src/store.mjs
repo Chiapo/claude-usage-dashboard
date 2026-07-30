@@ -1,4 +1,4 @@
-// SQLite-Persistenz auf Basis von node:sqlite (Node >= 22.5) - keine Dependencies.
+// SQLite persistence on top of node:sqlite (Node >= 22.5) - no dependencies.
 
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
@@ -12,9 +12,9 @@ const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 
--- Faktentabelle: eine Zeile pro API-Request.
--- dedup_key = requestId|messageId. Ohne diese Deduplizierung sind die
--- Output-Tokens ueber 100% zu hoch, weil Transkripte Messages mehrfach anhaengen.
+-- Fact table: one row per API request.
+-- dedup_key = requestId|messageId. Without this deduplication the output
+-- tokens are over 100% too high, because transcripts append messages repeatedly.
 CREATE TABLE IF NOT EXISTS requests (
   dedup_key           TEXT PRIMARY KEY,
   request_id          TEXT,
@@ -46,7 +46,7 @@ CREATE INDEX IF NOT EXISTS idx_req_surface  ON requests(surface);
 CREATE INDEX IF NOT EXISTS idx_req_session  ON requests(session_id);
 CREATE INDEX IF NOT EXISTS idx_req_model    ON requests(model);
 
--- Tool-Aufrufe je Request (Naeherung fuer Tool-Attribution ohne OTEL).
+-- Tool calls per request (approximate tool attribution without OTEL).
 CREATE TABLE IF NOT EXISTS tool_uses (
   dedup_key  TEXT NOT NULL,
   seq        INTEGER NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS tool_uses (
 );
 CREATE INDEX IF NOT EXISTS idx_tool_name ON tool_uses(tool_name);
 
--- Session-Metadaten aus den Desktop-Stores (lesbare Titel statt UUIDs).
+-- Session metadata from the desktop stores (readable titles instead of UUIDs).
 CREATE TABLE IF NOT EXISTS sessions (
   session_id        TEXT PRIMARY KEY,
   surface           TEXT,
@@ -76,8 +76,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   completed_turns   INTEGER
 );
 
--- Turn-Aggregate aus den Cowork-Audit-Logs. Enthaelt Anthropics eigene
--- Kostenrechnung und dient als Ground Truth - wird NIE in Kostensummen addiert.
+-- Turn aggregates from the Cowork audit logs. Holds Anthropic's own cost
+-- figures and serves as ground truth - NEVER added into cost sums.
 CREATE TABLE IF NOT EXISTS turns (
   uuid               TEXT PRIMARY KEY,
   session_id         TEXT,
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS turns (
 CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id);
 CREATE INDEX IF NOT EXISTS idx_turns_ts      ON turns(ts);
 
--- Rate-Limit-Events, Compaction-Grenzen, Thinking-Tokens.
+-- Rate limit events, compaction boundaries, thinking tokens.
 CREATE TABLE IF NOT EXISTS events (
   uuid       TEXT PRIMARY KEY,
   session_id TEXT,
@@ -109,8 +109,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind);
 CREATE INDEX IF NOT EXISTS idx_events_ts   ON events(ts);
 
--- Archiv der Plan-Quota. Die Quelldatei wird von der App gepruned (~10 Tage),
--- daher muss hier gemergt werden, sonst ist die Historie verloren.
+-- Plan quota archive. The source file is pruned by the app (~10 days), so it
+-- has to be merged here or the history is lost.
 CREATE TABLE IF NOT EXISTS quota_samples (
   ts             INTEGER NOT NULL,
   org            TEXT NOT NULL DEFAULT '',
@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS quota_samples (
   PRIMARY KEY (ts, org)
 );
 
--- Abgeleitete Intervalle fuer die Residual-Attribution (Chat/Design).
+-- Derived intervals for the residual attribution (chat/Design).
 CREATE TABLE IF NOT EXISTS quota_intervals (
   ts_start     INTEGER PRIMARY KEY,
   ts_end       INTEGER,
@@ -130,8 +130,8 @@ CREATE TABLE IF NOT EXISTS quota_intervals (
   note         TEXT
 );
 
--- Inkrementeller Ingest: Byte-Offset je Datei, damit 294 MB Cowork-Daten
--- nicht bei jedem Lauf komplett neu geparst werden.
+-- Incremental ingest: byte offset per file, so hundreds of megabytes of
+-- Cowork data are not re-parsed in full on every run.
 CREATE TABLE IF NOT EXISTS ingest_state (
   file       TEXT PRIMARY KEY,
   size       INTEGER,
@@ -141,9 +141,9 @@ CREATE TABLE IF NOT EXISTS ingest_state (
   updated_at INTEGER
 );
 
--- OpenTelemetry: das Event claude_code.api_request traegt die Skill-, Agent-
--- und MCP-Zuordnung, die in den Transkripten nicht enthalten ist.
--- Join an requests ueber request_id (Anthropics Request-ID aus dem Header).
+-- OpenTelemetry: the claude_code.api_request event carries the skill, agent
+-- and MCP attribution that transcripts do not contain.
+-- Joined to requests via request_id (Anthropic's request id from the header).
 CREATE TABLE IF NOT EXISTS otel_requests (
   request_id        TEXT PRIMARY KEY,
   client_request_id TEXT,
@@ -171,8 +171,8 @@ CREATE INDEX IF NOT EXISTS idx_otel_skill   ON otel_requests(skill_name);
 CREATE INDEX IF NOT EXISTS idx_otel_mcp     ON otel_requests(mcp_server);
 CREATE INDEX IF NOT EXISTS idx_otel_ts      ON otel_requests(ts);
 
--- Alle uebrigen claude_code.*-Events (Skill-Aktivierung, Compaction,
--- Tool-Entscheidungen, API-Fehler).
+-- All remaining claude_code.* events (skill activation, compaction, tool
+-- decisions, API errors).
 CREATE TABLE IF NOT EXISTS otel_events (
   uuid       TEXT PRIMARY KEY,
   ts         INTEGER,
@@ -225,8 +225,8 @@ export function makeStatements(db) {
         ui_session_id     = COALESCE(excluded.ui_session_id, sessions.ui_session_id),
         title             = COALESCE(excluded.title, sessions.title),
         title_source      = COALESCE(excluded.title_source, sessions.title_source),
-        -- project ist bewusst autoritativ (kein COALESCE): die Meta-Datei ist
-        -- die einzige Quelle, und NULL bedeutet hier "kein echtes Projekt".
+        -- project is deliberately authoritative (no COALESCE): the metadata file
+        -- is the only source, and NULL here means "no real project".
         project           = excluded.project,
         cwd               = COALESCE(excluded.cwd, sessions.cwd),
         model             = COALESCE(excluded.model, sessions.model),
@@ -293,7 +293,7 @@ export function makeStatements(db) {
   };
 }
 
-/** Fuehrt fn in einer Transaktion aus. */
+/** Runs fn inside a transaction. */
 export function transact(db, fn) {
   db.exec('BEGIN');
   try {

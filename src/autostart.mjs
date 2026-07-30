@@ -1,8 +1,8 @@
-// Autostart ueber die Windows-Aufgabenplanung.
+// Autostart via the Windows Task Scheduler.
 //
-// Registriert wird per XML statt per schtasks-Flags, weil nur so alle
-// noetigen Eigenschaften gesetzt werden koennen: verstecktes Fenster,
-// kein Zeitlimit, Neustart nach Absturz, Prioritaet unter normal.
+// Registration goes through XML rather than schtasks flags, because only that
+// way can every required property be set: hidden window, no time limit,
+// restart after a crash, priority below normal.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,12 +20,12 @@ export const TASKS = {
   otel: {
     name: 'ClaudeTokenMonitor-OtelReceiver',
     description:
-      'Nimmt die OpenTelemetry-Events von Claude Code entgegen (Skill-, Agent- und MCP-Zuordnung).',
+      'Receives OpenTelemetry events from Claude Code (skill, agent and MCP attribution).',
     args: (opts) => ['otel', '--port', String(opts.otelPort ?? 4318), '--log', path.join(LOG_DIR, 'otel.log')],
   },
   dashboard: {
     name: 'ClaudeTokenMonitor-Dashboard',
-    description: 'Live-Dashboard des Claude Token Monitor auf localhost.',
+    description: 'Live dashboard of the Claude Usage Dashboard on localhost.',
     args: (opts) => [
       'serve',
       '--port',
@@ -49,7 +49,7 @@ function currentUser() {
 
 function buildXml({ description, argv }) {
   const user = currentUser();
-  // wscript.exe startet den VBS-Shim, der wiederum node.exe versteckt startet.
+  // wscript.exe starts the VBS shim, which in turn starts node.exe hidden.
   const args = [VBS, process.execPath, CLI, ...argv].map((a) => `"${a}"`).join(' ');
 
   return `<?xml version="1.0" encoding="UTF-16"?>
@@ -120,15 +120,15 @@ function schtasks(args, { allowFail = false } = {}) {
 
 export function installTask(key, opts = {}) {
   const def = TASKS[key];
-  if (!def) throw new Error(`Unbekannte Aufgabe: ${key}`);
-  if (process.platform !== 'win32') throw new Error('Autostart ist derzeit nur fuer Windows umgesetzt.');
-  if (!fs.existsSync(VBS)) throw new Error(`Fehlt: ${VBS}`);
+  if (!def) throw new Error(`Unknown task: ${key}`);
+  if (process.platform !== 'win32') throw new Error('Autostart is currently implemented for Windows only.');
+  if (!fs.existsSync(VBS)) throw new Error(`Missing: ${VBS}`);
 
   fs.mkdirSync(LOG_DIR, { recursive: true });
 
   const xml = buildXml({ description: def.description, argv: def.args(opts) });
   const tmp = path.join(os.tmpdir(), `ctm-task-${key}-${Date.now()}.xml`);
-  // schtasks /xml erwartet UTF-16 mit BOM.
+  // schtasks /xml expects UTF-16 with a BOM.
   fs.writeFileSync(tmp, '﻿' + xml, 'utf16le');
 
   try {
@@ -137,7 +137,7 @@ export function installTask(key, opts = {}) {
     try {
       fs.unlinkSync(tmp);
     } catch {
-      /* egal */
+      /* does not matter */
     }
   }
   return { name: def.name, log: path.join(LOG_DIR, key === 'otel' ? 'otel.log' : 'dashboard.log') };

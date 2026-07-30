@@ -1,6 +1,6 @@
-// Minimaler Protobuf-Wire-Reader. Reicht genau fuer OTLP, kein Schema noetig:
-// dekodiert generisch nach {feldnummer: [rohwerte]} und laesst die Zuordnung
-// der Aufrufstelle. Kein Dependency-Baum fuer eine Handvoll Feldtypen.
+// Minimal protobuf wire reader. Exactly enough for OTLP, no schema needed: it
+// decodes generically into {fieldNumber: [rawValues]} and leaves the mapping to
+// the call site. No dependency tree for a handful of field types.
 
 const WIRE_VARINT = 0;
 const WIRE_64 = 1;
@@ -12,18 +12,18 @@ function readVarint(buf, p) {
   let shift = 0n;
   let byte;
   do {
-    if (p.i >= buf.length) throw new Error('Protobuf: Varint laeuft ueber das Pufferende hinaus');
+    if (p.i >= buf.length) throw new Error('Protobuf: varint runs past the end of the buffer');
     byte = buf[p.i++];
     result |= BigInt(byte & 0x7f) << shift;
     shift += 7n;
-    if (shift > 70n) throw new Error('Protobuf: Varint zu lang');
+    if (shift > 70n) throw new Error('Protobuf: varint too long');
   } while (byte & 0x80);
   return result;
 }
 
 /**
- * Dekodiert eine Message zu {feldnummer: [wert, ...]}.
- * Werte sind BigInt (varint) oder Buffer (laengenbegrenzt / 32 / 64 Bit).
+ * Decodes a message into {fieldNumber: [value, ...]}.
+ * Values are BigInt (varint) or Buffer (length-delimited / 32 / 64 bit).
  */
 export function decodeMessage(buf, start = 0, end = buf.length) {
   const out = Object.create(null);
@@ -43,7 +43,7 @@ export function decodeMessage(buf, start = 0, end = buf.length) {
         break;
       case WIRE_LEN: {
         const len = Number(readVarint(buf, p));
-        if (len < 0 || p.i + len > end) throw new Error('Protobuf: ungueltige Laenge');
+        if (len < 0 || p.i + len > end) throw new Error('Protobuf: invalid length');
         val = buf.subarray(p.i, p.i + len);
         p.i += len;
         break;
@@ -53,7 +53,7 @@ export function decodeMessage(buf, start = 0, end = buf.length) {
         p.i += 4;
         break;
       default:
-        throw new Error(`Protobuf: nicht unterstuetzter Wire-Type ${wire}`);
+        throw new Error(`Protobuf: unsupported wire type ${wire}`);
     }
     if (out[field]) out[field].push(val);
     else out[field] = [val];
@@ -63,7 +63,7 @@ export function decodeMessage(buf, start = 0, end = buf.length) {
 
 export const str = (b) => (b ? Buffer.from(b).toString('utf8') : '');
 
-/** int64 als Number - Tokenzahlen und Mikro-Betraege passen sicher hinein. */
+/** int64 as Number - token counts and micro-amounts fit safely. */
 export function int64(v) {
   if (v === undefined || v === null) return null;
   const signed = BigInt.asIntN(64, BigInt(v));
@@ -107,7 +107,7 @@ export function keyValue(buf) {
   return [key, value];
 }
 
-/** Sammelt repeated KeyValue zu einem flachen Objekt. */
+/** Collects repeated KeyValue entries into a flat object. */
 export function attrsOf(list) {
   const o = {};
   for (const b of list || []) {

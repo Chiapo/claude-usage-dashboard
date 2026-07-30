@@ -1,15 +1,15 @@
-// Quelle F: Plan-Quota-Historie + Residual-Attribution fuer claude.ai-Chat/Design.
+// Source F: plan quota history + residual attribution for claude.ai chat/Design.
 //
-// Die App pruned plan-usage-history.json (~10 Tage). Deshalb wird hier
-// idempotent ins Archiv gemergt - sonst ist die Historie unwiederbringlich weg.
+// The app prunes the quota history file (~10 days), so this merges into the
+// archive idempotently - otherwise the history is gone for good.
 //
-// Residual-Idee: `fh`/`sd` messen die Plan-Quota ORG-WEIT ueber alle
-// Oberflaechen (Chat, Design, Code, Cowork, Mobile). Was zeitlich nicht auf
-// lokale Code-/Cowork-Requests zurueckfuehrbar ist, lief woanders.
+// The residual idea: `fh`/`sd` measure plan quota ORG-WIDE across all surfaces
+// (chat, Design, Code, Cowork, mobile). Whatever cannot be traced in time to
+// local Code or Cowork requests happened somewhere else.
 
 import fs from 'node:fs';
 
-/** Sample-Takt der Quelle ist 5 min; darueber gilt ein Fenster als Luecke. */
+/** The source samples every 5 minutes; beyond that a window counts as a gap. */
 const SAMPLE_MS = 5 * 60 * 1000;
 const GAP_MS = 12 * 60 * 1000;
 
@@ -17,9 +17,9 @@ export function ingestPlanUsage(db, stmts, paths, { log = () => {} } = {}) {
   const stats = { files: 0, samples: 0, orgs: new Set(), unchanged: 0 };
 
   for (const file of paths.planUsageFiles) {
-    // Die Datei ist ~100 kB und enthaelt ueber 1000 Samples. Ohne diese
-    // Pruefung wird sie in jedem Leerlauf-Zyklus komplett neu geparst und
-    // Zeile fuer Zeile gemergt, obwohl sich nichts geaendert hat.
+    // The file is ~100 kB and holds over a thousand samples. Without this
+    // check it gets fully re-parsed and merged row by row on every idle
+    // cycle, even though nothing changed.
     let st;
     try {
       st = fs.statSync(file);
@@ -52,36 +52,36 @@ export function ingestPlanUsage(db, stmts, paths, { log = () => {} } = {}) {
   const total = db.prepare('SELECT COUNT(*) AS n FROM quota_samples').get()?.n ?? 0;
   if (stats.samples > 0) {
     log(
-      `  Plan-Quota: ${stats.samples} Samples aus ${stats.files} Datei(en) gemergt, ` +
-        `Archiv jetzt ${total} Samples`
+      `  Plan quota: ${stats.samples} samples merged from ${stats.files} file(s), ` +
+        `archive now holds ${total}`
     );
   }
   return { ...stats, orgs: [...stats.orgs], archived: total };
 }
 
 /**
- * Baut `quota_intervals` neu auf: pro Sample-Paar ein Intervall mit
- * Quota-Delta und Zuordnung.
+ * Rebuilds `quota_intervals`: one interval per sample pair, with its quota
+ * delta and attribution.
  *
- * Regeln:
- *  - nur positive Deltas zaehlen (das 5h-Fenster setzt zurueck)
- *  - Sample-Luecken werden als `unknown` markiert, nicht als Null
- *  - kein lokaler Request im Fenster + Delta > 0  ->  `chat_design`
+ * Rules:
+ *  - only positive deltas count (the 5-hour window resets)
+ *  - sample gaps are marked `unknown`, not zero
+ *  - no local request in the window + delta > 0  ->  `chat_design`
  */
 export function rebuildQuotaIntervals(db, { log = () => {}, force = false } = {}) {
-  // Primaere Org = die mit den meisten Samples (Mehr-Org-Setups sind selten).
+  // Primary org = the one with the most samples (multi-org setups are rare).
   const orgRow = db
     .prepare('SELECT org, COUNT(*) AS n FROM quota_samples GROUP BY org ORDER BY n DESC LIMIT 1')
     .get();
   if (!orgRow) {
-    log('  Quota-Intervalle: keine Samples vorhanden');
+    log('  Quota intervals: no samples present');
     return { intervals: 0, skipped: false };
   }
   const org = orgRow.org;
 
-  // Der Neuaufbau kostet je Intervall eine Aggregatabfrage - bei ueber 1000
-  // Intervallen ist das der teuerste Teil des Ingests. Er lohnt nur, wenn
-  // wirklich neue Samples oder neue Requests dazugekommen sind.
+  // The rebuild costs one aggregate query per interval - with over a thousand
+  // intervals that is the most expensive part of an ingest. It only pays off
+  // when samples or requests actually changed.
   const fp = db
     .prepare(
       `SELECT (SELECT COUNT(*) FROM quota_samples WHERE org = ?) AS qn,
@@ -128,33 +128,33 @@ export function rebuildQuotaIntervals(db, { log = () => {}, force = false } = {}
   db.exec('BEGIN');
   try {
     for (let i = 1; i < samples.length; i++) {
-      const prev = samples[i - 1];
+      const prevSample = samples[i - 1];
       const cur = samples[i];
-      const gap = cur.ts - prev.ts;
+      const gap = cur.ts - prevSample.ts;
 
       if (gap > GAP_MS) {
-        // App war zu - in diesem Fenster ist keine Aussage moeglich.
-        ins.run(prev.ts, cur.ts, null, 'unknown', null, null, `gap_${Math.round(gap / 60000)}min`);
+        // The app was closed - nothing can be said about this window.
+        ins.run(prevSample.ts, cur.ts, null, 'unknown', null, null, `gap_${Math.round(gap / 60000)}min`);
         counts.unknown++;
         continue;
       }
 
-      const delta = (cur.fh ?? 0) - (prev.fh ?? 0);
+      const delta = (cur.fh ?? 0) - (prevSample.fh ?? 0);
 
-      const rows = localAgg.all(prev.ts, cur.ts);
+      const rows = localAgg.all(prevSample.ts, cur.ts);
       const toks = rows.reduce((a, r) => a + (r.toks || 0), 0);
       const cost = rows.reduce((a, r) => a + (r.cost || 0), 0);
       const surfaces = rows.filter((r) => (r.toks || 0) > 0).map((r) => r.surface);
 
       if (delta < 0) {
-        // Fenster-Reset: kein Negativverbrauch verbuchen.
-        ins.run(prev.ts, cur.ts, 0, 'reset', toks, cost, 'window_reset');
+        // Window reset: never book negative consumption.
+        ins.run(prevSample.ts, cur.ts, 0, 'reset', toks, cost, 'window_reset');
         counts.reset++;
         continue;
       }
 
       if (delta === 0) {
-        ins.run(prev.ts, cur.ts, 0, 'idle', toks, cost, null);
+        ins.run(prevSample.ts, cur.ts, 0, 'idle', toks, cost, null);
         counts.idle++;
         continue;
       }
@@ -173,7 +173,7 @@ export function rebuildQuotaIntervals(db, { log = () => {}, force = false } = {}
         costLocal += cost;
       }
       counts[attributed]++;
-      ins.run(prev.ts, cur.ts, delta, attributed, toks, cost, null);
+      ins.run(prevSample.ts, cur.ts, delta, attributed, toks, cost, null);
     }
     db.exec('COMMIT');
   } catch (e) {
@@ -181,9 +181,9 @@ export function rebuildQuotaIntervals(db, { log = () => {}, force = false } = {}
     throw e;
   }
 
-  // Umrechnungsfaktor: Quota-Prozentpunkte pro USD lokaler Kosten.
-  // Nur aus Intervallen mit lokaler Aktivitaet gefittet. Ausdruecklich eine
-  // Schaetzhilfe - Quota-% ist nicht linear in Tokens.
+  // Conversion factor: quota percentage points per USD of local cost. Fitted
+  // only from intervals with local activity. Explicitly an estimation aid -
+  // quota % is not linear in tokens.
   const ppPerUsd = costLocal > 0 ? ppLocal / costLocal : null;
   const setMeta = db.prepare(
     `INSERT INTO meta (key, value) VALUES (?, ?)
@@ -194,13 +194,13 @@ export function rebuildQuotaIntervals(db, { log = () => {}, force = false } = {}
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   log(
-    `  Quota-Intervalle: ${total} (lokal ${counts.claude_code + counts.cowork + counts.mixed}, ` +
-      `Chat/Design ${counts.chat_design}, idle ${counts.idle}, Reset ${counts.reset}, unbekannt ${counts.unknown})`
+    `  Quota intervals: ${total} (local ${counts.claude_code + counts.cowork + counts.mixed}, ` +
+      `chat/Design ${counts.chat_design}, idle ${counts.idle}, reset ${counts.reset}, unknown ${counts.unknown})`
   );
   if (ppChat > 0 || ppLocal > 0) {
     log(
-      `  Quota-Verbrauch: ${ppLocal.toFixed(0)} pp lokal, ${ppChat.toFixed(0)} pp Chat/Design` +
-        (ppPerUsd ? ` (Faktor ${ppPerUsd.toFixed(2)} pp/$)` : '')
+      `  Quota consumed: ${ppLocal.toFixed(0)} pp local, ${ppChat.toFixed(0)} pp chat/Design` +
+        (ppPerUsd ? ` (factor ${ppPerUsd.toFixed(2)} pp/$)` : '')
     );
   }
   return { intervals: total, counts, ppLocal, ppChat, ppPerUsd, org, skipped: false };

@@ -1,13 +1,13 @@
-// Das Korrektheits-Gate: rechnet unsere Preistabelle gegen Anthropics eigene
-// Kostenangaben aus den Cowork-Audit-Logs. Ohne diesen Abgleich sind alle
-// $-Zahlen im Dashboard Behauptungen.
+// The correctness gate: checks our price table against Anthropic's own cost
+// figures from the Cowork audit logs. Without this comparison every dollar
+// figure in the dashboard is just a claim.
 
 import { loadPricing, savePricing, priceFor, fitModelPrice, snapPrice, costOf } from './pricing.mjs';
 
 /**
- * Extrahiert Ground-Truth-Stichproben aus `turns`.
- * Nur Turns mit genau EINEM Modell, weil der 1h/5m-Cache-Split nur im
- * Aggregat-`usage` steht und sich bei Mehr-Modell-Turns nicht sauber zuordnen laesst.
+ * Extracts ground-truth samples from `turns`.
+ * Only turns with exactly ONE model, because the 1h/5m cache split lives in the
+ * aggregate `usage` and cannot be attributed cleanly on multi-model turns.
  */
 export function groundTruthSamples(db, { pricing = loadPricing() } = {}) {
   const rows = db
@@ -18,8 +18,8 @@ export function groundTruthSamples(db, { pricing = loadPricing() } = {}) {
     )
     .all();
 
-  // Records vor diesem Stichtag stammen von einer CLI-Version mit anderer
-  // Preisbasis (siehe pricing.json/_groundTruthNote) und sind nicht belastbar.
+  // Records before this cutoff come from a CLI version with a different price
+  // basis (see pricing.json/_groundTruthNote) and are not dependable.
   const cutoff = pricing._groundTruthFrom ? Date.parse(pricing._groundTruthFrom) : 0;
 
   const byModel = new Map();
@@ -53,7 +53,7 @@ export function groundTruthSamples(db, { pricing = loadPricing() } = {}) {
     const t5 = cc.ephemeral_5m_input_tokens || 0;
     const splitTotal = t1 + t5;
     const modelCC = u.cacheCreationInputTokens || 0;
-    // Anteile aus dem Aggregat auf die Modell-Tokens uebertragen.
+    // Carry the aggregate ratio over to the per-model tokens.
     const f1h = splitTotal > 0 ? t1 / splitTotal : 0;
 
     const sample = {
@@ -86,7 +86,7 @@ function computeCost(sample, price, multipliers) {
 }
 
 /**
- * Vergleicht berechnet vs. gemeldet je Modell.
+ * Compares computed vs reported per model.
  * @returns {{results:Array, pass:boolean}}
  */
 export function verifyPricing(db, { tolerance = 0.005, minSamples = 5 } = {}) {
@@ -139,9 +139,9 @@ export function verifyPricing(db, { tolerance = 0.005, minSamples = 5 } = {}) {
 }
 
 /**
- * Rechnet die Kosten aller gespeicherten Requests mit der aktuellen
- * Preistabelle neu - ohne die Quelldateien erneut zu lesen. Notwendig nach
- * jeder Preisaenderung, weil der Ingest unveraenderte Dateien ueberspringt.
+ * Recomputes the cost of every stored request with the current price table -
+ * without re-reading the source files. Necessary after any price change,
+ * because ingest skips unchanged files.
  */
 export function recost(db, { log = () => {} } = {}) {
   const pricing = loadPricing({ reload: true });
@@ -185,15 +185,15 @@ export function recost(db, { log = () => {} } = {}) {
   }
 
   log(
-    `  Neu bepreist: ${changed} von ${rows.length} Requests, ` +
-      `Summe $${before.toFixed(2)} -> $${after.toFixed(2)}`
+    `  Repriced: ${changed} of ${rows.length} requests, ` +
+      `total $${before.toFixed(2)} -> $${after.toFixed(2)}`
   );
   return { changed, total: rows.length, before, after, unpriced };
 }
 
 /**
- * Fittet (input, output) fuer Modelle, die noch nicht gegen Ground Truth
- * verifiziert sind, und schreibt das Ergebnis nach pricing.calibrated.
+ * Fits (input, output) for models not yet verified against ground truth and
+ * writes the result into pricing.calibrated.
  */
 export function calibratePricing(db, { minSamples = 3, force = false } = {}) {
   const pricing = loadPricing({ reload: true });
@@ -213,7 +213,7 @@ export function calibratePricing(db, { minSamples = 3, force = false } = {}) {
 
     const snapped = { input: snapPrice(fit.input), output: snapPrice(fit.output) };
 
-    // Nur uebernehmen, wenn der Fit die Stichproben wirklich besser erklaert.
+    // Only adopt the fit when it genuinely explains the samples better.
     const err = (price) => {
       let e = 0;
       for (const s of samples) {

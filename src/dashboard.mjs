@@ -1,6 +1,6 @@
-// Self-contained HTML-Dashboard. Keine externen Assets, kein CDN, inline-SVG.
-// Farbrollen folgen der validierten Referenz-Palette (Slots 1-3 blau/orange/aqua,
-// gegen Light- und Dark-Surface geprueft).
+// Self-contained HTML dashboard. No external assets, no CDN, inline SVG.
+// Colour roles follow the validated reference palette (slots 1-3 blue/orange/aqua,
+// checked against both the light and the dark surface).
 
 import {
   summary,
@@ -26,26 +26,27 @@ const usd = (n) => `$${(n || 0).toFixed(2)}`;
 const usd0 = (n) => `$${Math.round(n || 0)}`;
 const toks = (n) => {
   n = n || 0;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)} Mrd`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} Mio`;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}bn`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
   return String(n);
 };
 const pctOf = (part, whole) => `${Math.round((100 * (part || 0)) / Math.max(1, whole || 1))} %`;
-const deDate = (iso) => {
-  const [y, m, d] = String(iso).split('-');
-  return `${d}.${m}.`;
+// Short axis label. Month-day order follows ISO so it reads the same everywhere.
+const shortDate = (iso) => {
+  const [, m, d] = String(iso).split('-');
+  return `${m}-${d}`;
 };
 
-/* ---------- SVG-Bausteine ---------- */
+/* ---------- SVG building blocks ---------- */
 
 const CHART_W = 920;
 
 /**
- * Gestapelte Saeulen. 2px Luecke zwischen Segmenten und zwischen Saeulen,
- * 4px gerundete Datenenden am oberen Segment.
+ * Stacked columns. 2px gap between segments and between columns, 4px rounded
+ * data ends on the top segment.
  */
-function stackedBars({ days, series, values, height = 230, yLabel, fmt = usd, unitLabel = '', extra = null, extraFmt = (v) => `${toks(v)} Tokens` }) {
+function stackedBars({ days, series, values, height = 230, yLabel, fmt = usd, unitLabel = '', extra = null, extraFmt = (v) => `${toks(v)} tokens` }) {
   const padL = 52;
   const padR = 12;
   const padT = 14;
@@ -64,7 +65,7 @@ function stackedBars({ days, series, values, height = 230, yLabel, fmt = usd, un
 
   let out = '';
 
-  // Gridlines + Y-Achse
+  // Gridlines + y axis
   const ticks = 4;
   for (let i = 0; i <= ticks; i++) {
     const v = (niceMax / ticks) * i;
@@ -73,7 +74,7 @@ function stackedBars({ days, series, values, height = 230, yLabel, fmt = usd, un
     out += `<text class="tick" x="${padL - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end">${esc(fmt(v))}</text>`;
   }
 
-  // Saeulen
+  // Columns
   days.forEach((d, i) => {
     const x = padL + i * step + (step - bw) / 2;
     let acc = 0;
@@ -88,25 +89,25 @@ function stackedBars({ days, series, values, height = 230, yLabel, fmt = usd, un
       const isTop = idx === segs.length - 1;
       const y0 = y(seg.from + seg.v);
       const y1 = y(seg.from);
-      // 2px Surface-Gap zwischen Segmenten
+      // 2px surface gap between segments
       const h = Math.max(1, y1 - y0 - (idx > 0 ? 2 : 0));
       const r = isTop ? Math.min(4, h / 2, bw / 2) : 0;
       const ex = extra?.[seg.s.key]?.[d];
       const tip =
-        `${deDate(d)} · ${seg.s.label}: ${fmt(seg.v)}${unitLabel}` +
+        `${shortDate(d)} · ${seg.s.label}: ${fmt(seg.v)}${unitLabel}` +
         (ex ? ` · ${extraFmt(ex)}` : '');
       out +=
         `<rect class="seg" x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" ` +
         `rx="${r.toFixed(1)}" fill="var(${seg.s.varName})" data-tip="${esc(tip)}"/>`;
     });
-    // X-Labels ausgeduennt
+    // Thin out the x labels
     const everyN = Math.ceil(days.length / 14);
     if (i % everyN === 0) {
-      out += `<text class="tick" x="${(x + bw / 2).toFixed(1)}" y="${height - 12}" text-anchor="middle">${esc(deDate(d))}</text>`;
+      out += `<text class="tick" x="${(x + bw / 2).toFixed(1)}" y="${height - 12}" text-anchor="middle">${esc(shortDate(d))}</text>`;
     }
   });
 
-  // Basislinie
+  // Baseline
   out += `<line class="axis" x1="${padL}" y1="${y(0).toFixed(1)}" x2="${CHART_W - padR}" y2="${y(0).toFixed(1)}"/>`;
   if (yLabel) {
     out += `<text class="axis-label" x="4" y="${padT - 2}">${esc(yLabel)}</text>`;
@@ -116,8 +117,8 @@ function stackedBars({ days, series, values, height = 230, yLabel, fmt = usd, un
 }
 
 /**
- * Horizontale Balken mit direkten Labels (Reliefregel fuer kontrastarme Slots).
- * Zeigt Kosten UND Tokenmenge, damit ein $-Wert immer in Tokens einzuordnen ist.
+ * Horizontal bars with direct labels (relief rule for low-contrast slots).
+ * Shows cost AND token count, so a dollar figure can always be put in context.
  */
 function hBars({ rows, valueKey = 'usd', labelKey = 'key', fmt = usd, varName = '--series-1', maxRows = 12 }) {
   const data = rows.slice(0, maxRows);
@@ -139,19 +140,19 @@ function hBars({ rows, valueKey = 'usd', labelKey = 'key', fmt = usd, varName = 
     out +=
       `<rect class="seg" x="${labelW}" y="${yy + 5}" width="${w.toFixed(1)}" height="14" rx="4" ` +
       `fill="var(${varName})" data-tip="${esc(
-        `${label}: ${fmt(r[valueKey])} · ${toks(tk)} Tokens` +
-          (r.tok_output ? ` (${toks(r.tok_output)} Output)` : '')
+        `${label}: ${fmt(r[valueKey])} · ${toks(tk)} tokens` +
+          (r.tok_output ? ` (${toks(r.tok_output)} output)` : '')
       )}"/>`;
     out += `<text class="row-value" x="${labelW + plotW + valueW}" y="${yy + 16}" text-anchor="end">${esc(fmt(r[valueKey]))}</text>`;
-    out += `<text class="row-sub" x="${labelW + plotW + valueW + tokW}" y="${yy + 16}" text-anchor="end">${esc(toks(tk))} Tok</text>`;
+    out += `<text class="row-sub" x="${labelW + plotW + valueW + tokW}" y="${yy + 16}" text-anchor="end">${esc(toks(tk))} tok</text>`;
   });
   return `<svg class="chart" viewBox="0 0 ${CHART_W} ${height}" role="img" preserveAspectRatio="xMidYMid meet">${out}</svg>`;
 }
 
-/** Heatmap Wochentag x Stunde, sequentielle Blau-Rampe. */
+/** Heatmap weekday x hour, sequential blue ramp. */
 function heatmap(cells) {
   const RAMP = ['--seq-100', '--seq-200', '--seq-300', '--seq-400', '--seq-500', '--seq-600', '--seq-700'];
-  const DOW = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const grid = new Map();
   let max = 0;
   for (const c of cells) {
@@ -223,13 +224,13 @@ function dayRange(from, to) {
   return out;
 }
 
-/* ---------- Seite ---------- */
+/* ---------- Page ---------- */
 
 export function buildDashboard(db, opts = {}) {
   const { since = 'all' } = opts;
   const s = summary(db, { since });
   if (!s || !s.requests) {
-    return `<h1>Claude Token Monitor</h1><p>Keine Daten. Erst <code>ctm ingest</code> laufen lassen.</p>`;
+    return `<h1>Claude Usage Dashboard</h1><p>No data yet. Run <code>ctm ingest</code> first.</p>`;
   }
 
   const pricing = loadPricing();
@@ -246,7 +247,7 @@ export function buildDashboard(db, opts = {}) {
   const mcps = otel.matched > 0 ? byDimension(db, 'mcp', { since }) : [];
   const agents = otel.matched > 0 ? byDimension(db, 'agent', { since }) : [];
 
-  // --- Kosten pro Tag ---
+  // --- Cost per day ---
   const costSeries = [
     { key: 'claude_code', label: 'Claude Code', varName: '--series-1' },
     { key: 'cowork', label: 'Cowork', varName: '--series-2' },
@@ -262,7 +263,7 @@ export function buildDashboard(db, opts = {}) {
   const allDays = daily.map((r) => r.day).sort();
   const days = allDays.length ? dayRange(allDays[0], allDays[allDays.length - 1]) : [];
 
-  // --- Quota pro Tag ---
+  // --- Quota per day ---
   const ppSeries = [
     { key: 'claude_code', label: 'Claude Code', varName: '--series-1' },
     { key: 'cowork', label: 'Cowork', varName: '--series-2' },
@@ -281,11 +282,11 @@ export function buildDashboard(db, opts = {}) {
   const ppDays = resid.map((r) => r.day).sort();
   const qDays = ppDays.length ? dayRange(ppDays[0], ppDays[ppDays.length - 1]) : [];
 
-  // --- Kennzahlen ---
+  // --- Key figures ---
   const cacheWrites = s.tok_w1h + s.tok_w5m;
   const cacheHit = s.tok_cache_read / Math.max(1, s.tok_cache_read + cacheWrites);
   const share1h = s.tok_w1h / Math.max(1, cacheWrites);
-  // Mehrpreis 1h gegenueber 5m: (2.0 - 1.25) = 0.75 x Basispreis je Token.
+  // Surcharge of 1h over 5m: (2.0 - 1.25) = 0.75 x base price per token.
   const m = pricing.multipliers;
   let extra1h = 0;
   for (const r of cache.rows) {
@@ -302,7 +303,7 @@ export function buildDashboard(db, opts = {}) {
 
   const quotaTile = (label, value, hint) => {
     if (value === null) {
-      return tile(label, '–', 'keine Daten', null);
+      return tile(label, '–', 'no data', null);
     }
     const status = value >= 90 ? 'critical' : value >= 75 ? 'warning' : 'ok';
     return `<div class="tile">
@@ -329,7 +330,7 @@ export function buildDashboard(db, opts = {}) {
       <td>${esc(r.origin === 'scheduled' ? 'automatisch' : r.origin === 'human' ? 'interaktiv' : '–')}</td>
       <td class="num">${esc(String(r.requests))}</td>
       <td class="num">${esc(toks(r.toks))}</td>
-      <td class="num">${esc(new Date(r.last_ts).toLocaleDateString('de-DE'))}</td>
+      <td class="num">${esc(new Date(r.last_ts).toLocaleDateString())}</td>
     </tr>`
     )
     .join('');
@@ -353,160 +354,160 @@ export function buildDashboard(db, opts = {}) {
     .map(([k]) => k);
 
   return `
-<h1>Claude Token Monitor</h1>
-<p class="sub">${esc(new Date(s.first_ts).toLocaleDateString('de-DE'))} – ${esc(
-    new Date(s.last_ts).toLocaleDateString('de-DE')
-  )} · ${s.requests.toLocaleString('de-DE')} Requests · ${s.sessions} Sessions${
+<h1>Claude Usage Dashboard</h1>
+<p class="sub">${esc(new Date(s.first_ts).toLocaleDateString())} – ${esc(
+    new Date(s.last_ts).toLocaleDateString()
+  )} · ${s.requests.toLocaleString()} Requests · ${s.sessions} Sessions${
     opts.live
-      ? ` · <span class="live"><span id="livedot" class="dot"></span>live, Stand <span id="livestamp">–</span></span>`
-      : ` · erzeugt ${esc(new Date().toLocaleString('de-DE'))}`
+      ? ` · <span class="live"><span id="livedot" class="dot"></span>live, as of <span id="livestamp">–</span></span>`
+      : ` · generated ${esc(new Date().toLocaleString())}`
   }</p>
 
 <div class="tiles">
   ${quotaTile(
-    '5-Stunden-Fenster',
+    '5-hour window',
     fh,
-    resetsAt ? `Reset ${new Date(resetsAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Plan-Quota'
+    resetsAt ? `Reset ${new Date(resetsAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'plan quota'
   )}
-  ${quotaTile('7-Tage-Fenster', sd, 'Wochenlimit')}
-  ${tile('API-Äquivalent', usd0(s.usd), 'was dieser Verbrauch über die API gekostet hätte', `${toks(s.tok_total)} Tokens`)}
-  ${tile('Cache-Trefferquote', `${Math.round(cacheHit * 100)}%`, `${Math.round(share1h * 100)}% der Writes sind 1h-Cache`, `Read ${toks(s.tok_cache_read)}`)}
+  ${quotaTile('7-day window', sd, 'weekly limit')}
+  ${tile('API-equivalent', usd0(s.usd), 'what this usage would have cost through the API', `${toks(s.tok_total)} tokens`)}
+  ${tile('Cache hit rate', `${Math.round(cacheHit * 100)}%`, `${Math.round(share1h * 100)}% of writes are 1h cache`, `read ${toks(s.tok_cache_read)}`)}
 </div>
 
 <section>
   <h2>Tokens</h2>
   <p class="note">
-    Woraus sich die Kosten zusammensetzen. Output ist am teuersten (5× Input-Preis),
-    Cache-Read am günstigsten (0,1×) – deshalb dominiert Cache-Read die Menge, aber nicht den Preis.
+    What the cost is made of. Output is the most expensive part (5× the input price),
+    cache read the cheapest (0.1×) — which is why cache read dominates the volume but not the bill.
   </p>
   <div class="tiles small">
-    ${tile('Input', toks(s.tok_in), `${pctOf(s.tok_in, s.tok_total)} der Tokens`, '1× Basispreis')}
-    ${tile('Output', toks(s.tok_out), `${pctOf(s.tok_out, s.tok_total)} der Tokens`, '5× Basispreis')}
-    ${tile('Cache-Read', toks(s.tok_cache_read), `${pctOf(s.tok_cache_read, s.tok_total)} der Tokens`, '0,1× Basispreis')}
-    ${tile('Cache-Write', toks(cacheWrites), `${pctOf(cacheWrites, s.tok_total)} der Tokens`, '2× (1h) bzw. 1,25× (5m)')}
+    ${tile('Input', toks(s.tok_in), `${pctOf(s.tok_in, s.tok_total)} of tokens`, '1× base price')}
+    ${tile('Output', toks(s.tok_out), `${pctOf(s.tok_out, s.tok_total)} of tokens`, '5× base price')}
+    ${tile('Cache read', toks(s.tok_cache_read), `${pctOf(s.tok_cache_read, s.tok_total)} of tokens`, '0.1× base price')}
+    ${tile('Cache write', toks(cacheWrites), `${pctOf(cacheWrites, s.tok_total)} of tokens`, '2× (1h) / 1.25× (5m)')}
   </div>
 </section>
 
 <section>
-  <h2>Kosten pro Tag</h2>
-  <p class="note">API-Äquivalent, gestapelt nach Oberfläche.</p>
+  <h2>Cost per day</h2>
+  <p class="note">API-equivalent, stacked by surface.</p>
   ${legend(costSeries)}
-  ${days.length ? stackedBars({ days, series: costSeries, values: costValues, extra: costToks }) : '<p class="note">Keine Daten.</p>'}
+  ${days.length ? stackedBars({ days, series: costSeries, values: costValues, extra: costToks }) : '<p class="note">No data.</p>'}
 </section>
 
 <section>
-  <h2>Plan-Quota: wohin die Prozentpunkte gehen</h2>
+  <h2>Plan quota: where the percentage points go</h2>
   <p class="note">
-    Die Quota zählt org-weit über <em>alle</em> Oberflächen. Was zeitlich nicht auf lokale
-    Code-/Cowork-Requests zurückführbar ist, lief in claude.ai-Chat oder Design – das ist die
-    dritte Spur. Einheit sind Quota-Prozentpunkte, keine Tokens: Quota-% ist nicht linear in Tokens.
+    Quota counts org-wide across <em>all</em> surfaces. Whatever cannot be traced in time to local
+    Code or Cowork requests ran in claude.ai chat or Design — that is the third trace. The unit is
+    quota percentage points, not tokens: quota % is not linear in tokens.
   </p>
   ${legend(ppSeries)}
-  ${qDays.length ? stackedBars({ days: qDays, series: ppSeries, values: ppValues, yLabel: 'pp', fmt: (v) => String(Math.round(v)), unitLabel: ' pp' }) : '<p class="note">Keine Quota-Daten.</p>'}
+  ${qDays.length ? stackedBars({ days: qDays, series: ppSeries, values: ppValues, yLabel: 'pp', fmt: (v) => String(Math.round(v)), unitLabel: ' pp' }) : '<p class="note">No quota data.</p>'}
   ${
     unknownDays.size
-      ? `<p class="warn">An ${unknownDays.size} Tag(en) gibt es Messlücken (Desktop-App war zu). In diesen Fenstern ist keine Aussage möglich – weder lokal noch Chat.</p>`
+      ? `<p class="warn">On ${unknownDays.size} day(s) there are measurement gaps (the desktop app was closed). Nothing can be said about those windows — neither local nor chat.</p>`
       : ''
   }
   ${
     chatUsdEst !== null
-      ? `<p class="note"><strong>Hochrechnung:</strong> ${Math.round(chatPp)} pp Chat/Design entsprechen grob
-         ${esc(usd0(chatUsdEst))} API-Äquivalent (Faktor ${q.ppPerUsd.toFixed(2)} pp/$, gefittet aus rein lokalen
-         Intervallen). Schätzwert, kein Messwert.</p>`
+      ? `<p class="note"><strong>Extrapolation:</strong> ${Math.round(chatPp)} pp of chat/Design correspond to roughly
+         ${esc(usd0(chatUsdEst))} API-equivalent (factor ${q.ppPerUsd.toFixed(2)} pp/$, fitted from purely local
+         intervals). An estimate, not a measurement.</p>`
       : ''
   }
 </section>
 
 <section>
-  <h2>Wohin der Verbrauch geht</h2>
-  <p class="note">Projekt bei Claude Code, Session-Titel bei Cowork.</p>
+  <h2>Where usage goes</h2>
+  <p class="note">Project for Claude Code, session title for Cowork.</p>
   ${hBars({ rows: projects, maxRows: 12 })}
 </section>
 
 <section>
-  <h2>Modelle</h2>
+  <h2>Models</h2>
   ${hBars({ rows: models, varName: '--series-2', maxRows: 8 })}
 </section>
 
 <section>
-  <h2>Skills, Agenten und MCP-Server</h2>
+  <h2>Skills, agents and MCP servers</h2>
   ${
     otel.matched > 0
       ? `<p class="note">
-           Aus OpenTelemetry-Events. Abdeckung: ${otel.matched} von ${otel.total} Requests
-           (${Math.round(otel.share * 100)} %) – erfasst wird erst ab Aktivierung des Receivers,
-           rückwirkend geht nicht. Nur Claude Code, nicht Cowork.
+           From OpenTelemetry events. Coverage: ${otel.matched} of ${otel.total} requests
+           (${Math.round(otel.share * 100)} %) — capture starts only once the receiver is enabled,
+           there is no retroactive data. Claude Code only, not Cowork.
          </p>
-         <h3>Nach Skill</h3>
+         <h3>By skill</h3>
          ${hBars({ rows: skills, maxRows: 10 })}
-         <h3>Nach MCP-Server</h3>
+         <h3>By MCP server</h3>
          ${hBars({ rows: mcps, varName: '--series-3', maxRows: 8 })}
-         <h3>Nach Agent</h3>
+         <h3>By agent</h3>
          ${hBars({ rows: agents, varName: '--series-2', maxRows: 8 })}`
       : `<p class="note">
-           Noch keine OpenTelemetry-Daten. Die Transkripte enthalten keine Skill-, Agent- oder
-           MCP-Zuordnung – die gibt es nur über das Event <code>claude_code.api_request</code>.
+           No OpenTelemetry data yet. Transcripts carry no skill, agent or MCP attribution —
+           that exists only in the <code>claude_code.api_request</code> event.
          </p>
-         <p class="note">Einschalten:</p>
-         <pre class="cmd">ctm otel-setup --write   # env-Block in ~/.claude/settings.json
-ctm otel                 # Receiver starten, dann Claude Code neu starten</pre>
+         <p class="note">To enable it:</p>
+         <pre class="cmd">ctm otel-setup --write   # env block into ~/.claude/settings.json
+ctm otel                 # start the receiver, then restart Claude Code</pre>
          <p class="note">
-           Erfasst wird ab Aktivierung und nur für Claude Code. Cowork läuft in einer VM,
-           die diese Konfiguration nicht erbt.
+           Capture starts from activation onward and covers Claude Code only. Cowork runs in a
+           VM that does not inherit this configuration.
          </p>`
   }
 </section>
 
 <section>
-  <h2>Wann verbraucht wird</h2>
-  <p class="note">Kosten je Wochentag und Stunde (lokale Zeit). Dunkler = teurer.</p>
+  <h2>When usage happens</h2>
+  <p class="note">Cost per weekday and hour (local time). Darker = more expensive.</p>
   ${heatmap(heat)}
 </section>
 
 <section>
-  <h2>Cache-Effizienz</h2>
+  <h2>Cache efficiency</h2>
   <p class="note">
-    Ein hoher Read:Write-Wert ist gut – der Kontext wird wiederverwendet statt neu aufgebaut.
-    1h-Cache kostet das Doppelte des Basispreises, 5m nur das 1,25-fache.
+    A high read-to-write ratio is good — context is reused instead of rebuilt.
+    1h cache costs twice the base price, 5m only 1.25 times.
   </p>
   <div class="tiles small">
-    ${tile('Read : Write', cacheWrites > 0 ? `${(s.tok_cache_read / cacheWrites).toFixed(1)}:1` : '–', 'Wiederverwendung des Kontexts', '')}
-    ${tile('1h-Cache-Anteil', `${Math.round(share1h * 100)}%`, 'der Cache-Writes', '')}
-    ${tile('Mehrpreis 1h vs 5m', usd(extra1h), 'hypothetische Ersparnis bei 5m-Cache', '')}
-    ${tile('Compactions', String(cache.compactions), 'Kontext-Neuaufbauten (nur Cowork erfasst)', '')}
+    ${tile('Read : write', cacheWrites > 0 ? `${(s.tok_cache_read / cacheWrites).toFixed(1)}:1` : '–', 'context reuse', '')}
+    ${tile('1h cache share', `${Math.round(share1h * 100)}%`, 'of cache writes', '')}
+    ${tile('1h vs 5m surcharge', usd(extra1h), 'hypothetical saving with 5m cache', '')}
+    ${tile('Compactions', String(cache.compactions), 'context rebuilds (Cowork only)', '')}
   </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Modell</th><th class="num">Cache-Read</th><th class="num">Cache-Write</th><th class="num">Read:Write</th><th class="num">1h-Anteil</th><th class="num">Kosten</th></tr></thead>
+      <thead><tr><th>Model</th><th class="num">Cache read</th><th class="num">Cache write</th><th class="num">Read:write</th><th class="num">1h share</th><th class="num">Cost</th></tr></thead>
       <tbody>${modelRows}</tbody>
     </table>
   </div>
 </section>
 
 <section>
-  <h2>Top-Sessions</h2>
+  <h2>Top sessions</h2>
   <div class="table-wrap">
     <table>
-      <thead><tr><th class="num">Kosten</th><th>Titel</th><th>Oberfläche</th><th>Herkunft</th><th class="num">Req</th><th class="num">Tokens</th><th class="num">Zuletzt</th></tr></thead>
+      <thead><tr><th class="num">Cost</th><th>Title</th><th>Surface</th><th>Origin</th><th class="num">Req</th><th class="num">Tokens</th><th class="num">Last seen</th></tr></thead>
       <tbody>${sessionRows}</tbody>
     </table>
   </div>
 </section>
 
 <section class="method">
-  <h2>Wie diese Zahlen entstehen</h2>
+  <h2>How these numbers are produced</h2>
   <ul>
-    <li><strong>Deduplizierung:</strong> Transkripte hängen dieselbe Assistant-Message mehrfach an.
-        Ohne Dedup über <code>requestId + messageId</code> wären die Output-Tokens über 100 % zu hoch.</li>
-    <li><strong>Preise:</strong> gegen Anthropics eigene <code>total_cost_usd</code>-Angaben aus den
-        Cowork-Audit-Logs verifiziert – exakt 0,00 % Abweichung für
-        ${esc(verifiedModels.join(', '))}. Records vor dem
-        ${esc(pricing._groundTruthFrom || '–')} nutzen eine andere Preisbasis der damaligen CLI und
-        sind vom Abgleich ausgenommen; ihre Kosten werden mit heutigen Preisen gerechnet.</li>
-    <li><strong>Cache:</strong> 1h- und 5m-Writes werden getrennt bepreist (2,0× bzw. 1,25× Basispreis).</li>
-    <li><strong>Kosten sind API-Äquivalent</strong>, keine Rechnung – im Abo zahlst du die Pauschale.</li>
-    <li><strong>Chat/Design</strong> liefern clientseitig keine Token-Daten. Sie erscheinen nur als
-        Quota-Residual; Verbrauch über Mobile oder einen zweiten Rechner fällt in dieselbe Spur.</li>
+    <li><strong>Deduplication:</strong> transcripts append the same assistant message more than once.
+        Without deduplicating on <code>requestId + messageId</code>, output tokens would be over 100 % too high.</li>
+    <li><strong>Prices:</strong> verified against Anthropic's own <code>total_cost_usd</code> figures from
+        the Cowork audit logs — exactly 0.00 % deviation for
+        ${esc(verifiedModels.join(', '))}. Records before
+        ${esc(pricing._groundTruthFrom || '–')} used a different price basis in the CLI of the time and
+        are excluded from the comparison; their cost is computed at today's prices.</li>
+    <li><strong>Cache:</strong> 1h and 5m writes are priced separately (2.0× and 1.25× base price).</li>
+    <li><strong>Costs are API-equivalent</strong>, not a bill — on a subscription you pay the flat rate.</li>
+    <li><strong>Chat and Design</strong> expose no token data to the client. They appear only as a
+        quota residual; usage from mobile or a second machine falls into the same trace.</li>
   </ul>
 </section>
 
@@ -656,19 +657,19 @@ tbody tr:hover{background:color-mix(in srgb, var(--series-1) 6%, transparent)}
 `;
 
 /**
- * Vollstaendige HTML-Seite.
+ * Complete HTML page.
  *
- * Der Inhalt liegt in #app, der Tooltip-Knoten bewusst DANEBEN: beim
- * Live-Austausch wird nur #app ersetzt, damit die einmal registrierten
- * Handler nicht auf entfernte Knoten zeigen.
+ * The content lives in #app, the tooltip node deliberately NEXT TO it: a live
+ * refresh replaces only #app, so the handlers registered once never end up
+ * pointing at removed nodes.
  */
 export function buildDashboardPage(db, opts = {}) {
   const { live = false, version = 0, intervalMs = 300000 } = opts;
   const body = buildDashboard(db, opts);
 
-  // Der Browser fragt oefter nach als der Server nachlaedt, damit neue Daten
-  // nicht bis zu zwei Serverzyklen liegenbleiben. Die Antwort ist ein paar
-  // Byte JSON - das faellt nicht ins Gewicht.
+  // The browser polls more often than the server reloads, so new data never
+  // sits around for up to two server cycles. The response is a few bytes of
+  // JSON, which costs nothing worth counting.
   const pollMs = Math.min(180000, Math.max(30000, Math.round(intervalMs / 2)));
 
   const liveScript = live
@@ -679,7 +680,7 @@ export function buildDashboardPage(db, opts = {}) {
 
   function stamp(){
     var el = document.getElementById('livestamp');
-    if(el) el.textContent = new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+    if(el) el.textContent = new Date().toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
   }
   stamp();
 
@@ -691,7 +692,7 @@ export function buildDashboardPage(db, opts = {}) {
       var doc = new DOMParser().parseFromString(html,'text/html');
       var fresh = doc.getElementById('app');
       if(!fresh) return;
-      // Scrollposition bleibt erhalten, weil nur der Inhalt getauscht wird.
+      // Scroll position survives because only the content is swapped.
       app.innerHTML = fresh.innerHTML;
       VERSION = fresh.getAttribute('data-version') || String(st.version);
       if(dot) dot.classList.remove('stale');
@@ -710,7 +711,7 @@ export function buildDashboardPage(db, opts = {}) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claude Token Monitor</title>
+<title>Claude Usage Dashboard</title>
 <style>${DASHBOARD_CSS}</style>
 </head>
 <body>

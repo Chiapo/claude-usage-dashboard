@@ -1,211 +1,222 @@
-# Claude Token Monitor (`ctm`)
+# Claude Usage Dashboard (`ctm`)
 
-Lokales Usage-Monitoring für **Claude Code** und **Cowork**, plus Plan-Quota mit
-Residual-Spur für claude.ai-Chat und Design. Keine Dependencies, keine Cloud,
-läuft komplett offline.
+Local usage monitoring for **Claude Code** and **Cowork**, plus plan quota with a
+residual trace for claude.ai chat and Design. Zero dependencies, no cloud,
+works entirely offline.
 
-```bash
-node bin/ctm.mjs serve       # Live-Dashboard auf http://localhost:8791
-```
-
-Das ist der Normalfall: einmal starten, Browser offen lassen. Der Server prüft
-alle 5 Minuten auf neue Daten, die Seite aktualisiert sich selbst — ohne Reload,
-ohne Verlust der Scrollposition. Kein manuelles `ctm dashboard` mehr.
-
-**Ressourcenverbrauch:** ein Leerlauf-Zyklus kostet ~98 ms CPU, bei 5 Minuten
-Intervall also **1,2 Sekunden CPU pro Stunde** (0,03 % eines Kerns). Der Prozess
-läuft mit Priorität *BelowNormal* und ruht komplett, solange kein Browser
-zuschaut — der nächste Seitenaufruf holt das nach. Intervall anpassen mit
-`--every <Sekunden>`.
+*[Deutsche Fassung](README.de.md)*
 
 ```bash
-node bin/ctm.mjs verify      # Preise gegen Anthropics Kostenangaben prüfen
-node bin/ctm.mjs dashboard   # statische HTML-Datei (zum Verschicken/Archivieren)
+node bin/ctm.mjs serve       # live dashboard at http://localhost:8791
 ```
 
-Voraussetzung: Node ≥ 22.5 (nutzt das eingebaute `node:sqlite`). Getestet mit Node 24.16.
+That's the normal case: start it once, leave the browser open. The server checks
+for new data every 5 minutes and the page refreshes itself — no reload, no lost
+scroll position.
 
-## Befehle
+```bash
+node bin/ctm.mjs verify      # check prices against Anthropic's own cost figures
+node bin/ctm.mjs dashboard   # static HTML file (to archive or send)
+```
 
-| Befehl | Zweck |
+**Resource usage:** an idle cycle costs ~98 ms of CPU, so at a 5-minute interval
+that's **1.2 seconds of CPU per hour** (0.03 % of one core). The process runs at
+*BelowNormal* priority and sleeps entirely while no browser is watching — the
+next page load catches up. Adjust with `--every <seconds>`.
+
+Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). Tested on Node 24.16.
+Windows is the primary target; the readers are platform-neutral, but autostart
+is Windows-only for now.
+
+## Commands
+
+| Command | Purpose |
 |---|---|
-| `ctm ingest` | Alle Quellen einlesen. Ein Verzeichnisdurchlauf, dann nur neu angehängte Bytes; unveränderte Dateien werden nicht einmal geöffnet. |
-| `ctm report --by <dim>` | `project`, `session`, `model`, `surface`, `day`, `week`, `hour`, `effort`, `origin`, `branch` — mit OTEL zusätzlich `skill`, `agent`, `mcp`, `mcptool`, `plugin`, `source` |
-| `ctm report --by <dim> --tokens` | volle Token-Aufschlüsselung: Input / Output / Cache-Read / Cache-Write |
-| `ctm report --cache` | Cache-Effizienz: Read:Write, 1h/5m-Anteil, Compactions |
-| `ctm report --sessions` | Top-Sessions mit lesbaren Titeln |
-| `ctm report --tools` | Tool-Nutzung mit Kosten und Tokens (Näherung, siehe unten) |
-| `ctm quota` | 5h-/Wochen-Fenster, Reset-Zeit, Burn-Rate |
-| `ctm quota --split` | Aufteilung: Code / Cowork / Chat+Design / Messlücken |
-| `ctm serve [--every s]` | **Live-Dashboard**: lädt nach und aktualisiert sich selbst (Standard alle 300 s) |
-| `ctm serve --no-ingest` | Live-Ansicht ohne Nachladen (nur Änderungen an der DB) |
-| `ctm dashboard` | Statische, self-contained HTML-Datei |
-| `ctm watch --every 30` | Live-Monitor im Terminal |
-| `ctm otel` | OTLP-Receiver für Skill-/Agent-/MCP-Attribution |
-| `ctm otel-setup` | env-Block für `settings.json` (`--write`, `--status`, `--remove`) |
-| `ctm autostart` | Beim Windows-Login starten (`--install`, `--run`, `--status`, `--remove`) |
-| `ctm verify` | Kalibrierungs-Gate gegen Ground Truth |
-| `ctm calibrate` | Unbekannte Modellpreise per Least-Squares fitten |
-| `ctm recost` | Kosten nach Preisänderung neu rechnen (ohne Neuparsen) |
-| `npm test` | Tests des OTLP-Receivers (protobuf, JSON, gzip) |
+| `ctm ingest` | Read all sources. One directory pass, then only newly appended bytes; unchanged files are never opened. |
+| `ctm report --by <dim>` | `project`, `session`, `model`, `surface`, `day`, `week`, `hour`, `effort`, `origin`, `branch` — with OTEL also `skill`, `agent`, `mcp`, `mcptool`, `plugin`, `source` |
+| `ctm report --by <dim> --tokens` | Full token breakdown: input / output / cache read / cache write |
+| `ctm report --cache` | Cache efficiency: read-to-write ratio, 1h/5m share, compactions |
+| `ctm report --sessions` | Top sessions with readable titles |
+| `ctm report --tools` | Tool usage with cost and tokens (approximate, see below) |
+| `ctm quota` | 5-hour and weekly windows, reset time, burn rate |
+| `ctm quota --split` | Breakdown: Code / Cowork / chat+Design / measurement gaps |
+| `ctm serve [--every s]` | **Live dashboard**: reloads and refreshes itself (default every 300 s) |
+| `ctm serve --no-ingest` | Live view without re-reading sources (database changes only) |
+| `ctm dashboard` | Static, self-contained HTML file |
+| `ctm watch [--every s]` | Live monitor in the terminal |
+| `ctm otel` | OTLP receiver for skill / agent / MCP attribution |
+| `ctm otel-setup` | env block for `settings.json` (`--write`, `--status`, `--remove`) |
+| `ctm autostart` | Start at Windows login (`--install`, `--run`, `--status`, `--remove`) |
+| `ctm verify` | Calibration gate against ground truth |
+| `ctm calibrate` | Fit unknown model prices by least squares |
+| `ctm recost` | Recompute costs after a price change (without re-parsing) |
+| `npm test` | OTLP receiver tests (protobuf, JSON, gzip) |
 
-Zeitraum überall: `--since 24h | 7d | 30d | all`
+Time range everywhere: `--since 24h | 7d | 30d | all`
 
-## Datenquellen
+## Data sources
 
-Alle lokal, alle verifiziert. `<app-data>` steht für das Datenverzeichnis der
-Claude-Desktop-App; es liegt je nach Installationsart an unterschiedlichen
-Stellen und wird zur Laufzeit gesucht (`src/paths.mjs`), nie hart verdrahtet.
+All local, all verified. `<app-data>` stands for the Claude desktop app's data
+directory; it lives in different places depending on how the app was installed
+and is located at runtime (`src/paths.mjs`), never hard-coded.
 
-| Quelle | Pfad | Liefert |
+| Source | Path | Provides |
 |---|---|---|
-| Claude-Code-Transkripte | `~/.claude/projects/**/*.jsonl` | Tokens, Modell, Effort, cwd, Branch, Tools |
-| Code-Session-Meta | `<app-data>/<code-sessions>/**/*.json` | Titel, `cliSessionId` (Join-Key) |
-| Cowork-Transkripte | `<app-data>/<agent-sessions>/**/.claude/projects/**/*.jsonl` | wie oben |
-| Cowork-Audit | `<app-data>/<agent-sessions>/**/audit.jsonl` | **`total_cost_usd`** (Ground Truth), Rate-Limits, Compactions, Thinking-Tokens |
-| Cowork-Session-Meta | `<app-data>/<agent-sessions>/**/*.json` | Titel, `scheduledTaskId`, Space |
-| Plan-Quota | `<app-data>/<quota-history>.json` | 5-Min-Samples: 5h-Fenster (`fh`) und 7-Tage-Fenster (`sd`) in % |
+| Claude Code transcripts | `~/.claude/projects/**/*.jsonl` | tokens, model, effort, cwd, branch, tools |
+| Code session metadata | `<app-data>/<code-sessions>/**/*.json` | title, `cliSessionId` (join key) |
+| Cowork transcripts | `<app-data>/<agent-sessions>/**/.claude/projects/**/*.jsonl` | same as above |
+| Cowork audit logs | `<app-data>/<agent-sessions>/**/audit.jsonl` | **`total_cost_usd`** (ground truth), rate limits, compactions, thinking tokens |
+| Cowork session metadata | `<app-data>/<agent-sessions>/**/*.json` | title, `scheduledTaskId`, space |
+| Plan quota | `<app-data>/<quota-history>.json` | 5-minute samples: 5-hour window (`fh`) and 7-day window (`sd`) in % |
 
-Die konkreten Verzeichnis- und Dateinamen stehen in `src/paths.mjs`. Sie sind
-nicht dokumentiert, sondern abgeleitet — bei einem App-Update können sie sich
-ändern. `ctm ingest` sagt, wenn es eine Quelle nicht findet.
+The concrete directory and file names live in `src/paths.mjs`. They are derived,
+not documented — an app update may change them. `ctm ingest` tells you when a
+source is missing.
 
-Die Quota-Datei wird von der App nach ~10 Tagen gekürzt. `ctm ingest` merged sie
-idempotent ins Archiv — **je öfter du ingestest, desto länger deine Historie.**
+The quota file is pruned by the app after roughly 10 days. `ctm ingest` merges it
+into the archive idempotently — **the more often you ingest, the longer your
+history.**
 
-## Warum die Zahlen stimmen
+## Why the numbers are right
 
-Fünf Fallen, die alle abgesichert sind:
+Five traps, all of them guarded:
 
-1. **Deduplizierung.** Transkripte hängen dieselbe Assistant-Message mehrfach an.
-   Gemessen: 2 855 Zeilen → 1 484 eindeutige. Ohne Dedup über
-   `requestId + messageId` sind die Output-Tokens **+139 %** zu hoch.
-2. **`<synthetic>` ausgeschlossen** — lokale Fehlermeldungen, keine echten Kosten.
-3. **Cache-Writes nach Laufzeit getrennt.** `ephemeral_1h` kostet 2× Basispreis,
-   `ephemeral_5m` nur 1,25×. In der Praxis sind ~95 % der Writes 1h-Cache;
-   wer das zusammenwirft, rechnet deutlich falsch.
-4. **Transkripte und Audit-Logs werden nicht addiert.** Die Transkripte sind die
-   atomare Faktentabelle; die `result`-Records aus den Audit-Logs beschreiben
-   dieselben Requests als Turn-Aggregat und dienen ausschließlich als Ground
-   Truth und für Turn-Metadaten.
-5. **Preise kalibriert, nicht geraten.** `ctm verify` rechnet die Preistabelle
-   gegen Anthropics eigene `total_cost_usd`-Angaben. Aktueller Stand: **0,00 %
-   Abweichung** für Opus 5, Opus 4.8, Sonnet 5, Sonnet 4.6 und Fable 5.
+1. **Deduplication.** Transcripts append the same assistant message more than
+   once. Measured: 2,855 lines for 1,484 actual requests. Without deduplicating
+   on `requestId + messageId`, output tokens come out **139 % too high**.
+2. **`<synthetic>` excluded** — those are local error messages, not real cost.
+3. **Cache writes separated by lifetime.** `ephemeral_1h` costs 2× the base
+   price, `ephemeral_5m` only 1.25×. In practice ~95 % of writes are 1h cache;
+   lumping them together is off by a double-digit percentage.
+4. **Transcripts and audit logs are never summed.** Transcripts are the atomic
+   fact table; the `result` records in the audit logs describe the *same*
+   requests as a per-turn aggregate and serve only as ground truth and for
+   turn-level metadata.
+5. **Prices are calibrated, not guessed.** `ctm verify` checks the price table
+   against Anthropic's own `total_cost_usd` figures. Current state: **0.00 %
+   deviation** for Opus 5, Opus 4.8, Sonnet 5, Sonnet 4.6 and Fable 5.
 
-### Der Preis-Stichtag
+### The pricing cutoff
 
-`costUSD` wird clientseitig von der CLI berechnet. Vor dem **27.06.2026** nutzte
-die damalige Version (2.1.170) eine andere Preisbasis — dort weichen die
-gemeldeten Werte um 20–30 % ab, und *kein* runder Preis passt. Ab dem 27.06.
-stimmen alle Modelle exakt. Diese Records sind daher vom Gate ausgenommen; ihre
-Kosten werden mit heutigen Preisen gerechnet. Semantik der $-Werte ist durchweg:
-**was würde dieser Verbrauch heute über die API kosten.**
+`costUSD` is computed client-side by the CLI. Before **2026-06-27** the CLI
+version in use applied a different price basis — reported values deviate by
+20–30 % there and *no* round price fits. From 2026-06-27 onward every model
+matches exactly. Those earlier records are therefore excluded from the gate;
+their cost is computed at today's prices. The semantics of every dollar figure
+is: **what this usage would cost through the API today.**
 
-## Chat und Design: was geht und was nicht
+## Chat and Design: what works and what doesn't
 
-claude.ai-Chat und Claude Design liefern dem Client **keine Token-Daten** — das
-ist strukturell, nicht ein Suchfehler (die IndexedDB der Web-App enthält null
-Treffer für `input_tokens`, `five_hour`, `usage_limit`). Erfasst werden sie
-indirekt:
+claude.ai chat and Claude Design provide **no token data** to the client — this
+is structural, not a failed search (the web app's IndexedDB contains zero hits
+for `input_tokens`, `five_hour` or `usage_limit`). They are captured indirectly:
 
-Die Plan-Quota zählt org-weit über alle Oberflächen. Was zeitlich nicht auf
-lokale Code-/Cowork-Requests zurückführbar ist, lief woanders. Regeln:
+Plan quota counts org-wide across all surfaces. Whatever cannot be traced in time
+to local Code or Cowork requests happened somewhere else. The rules:
 
-- Nur **positive** Quota-Deltas zählen; Fenster-Resets werden übersprungen.
-- Messlücken (App war zu) werden als `unknown` markiert, **nicht** als Null.
-- Einheit sind **Quota-Prozentpunkte, keine Tokens** — Quota-% ist nicht linear
-  in Tokens. Die $-Hochrechnung im Dashboard ist als Schätzwert gekennzeichnet.
+- Only **positive** quota deltas count; window resets are skipped.
+- Measurement gaps (app was closed) are marked `unknown`, **not** zero.
+- The unit is **quota percentage points, not tokens** — quota percent is not
+  linear in tokens. The dollar extrapolation in the dashboard is labelled as an
+  estimate.
 
-Grenzen, ehrlich: Verbrauch über Mobile oder einen zweiten Rechner landet in
-derselben Spur. Chat, der *gleichzeitig* mit lokaler Arbeit läuft, ist nicht
-abtrennbar und fehlt im Residual. Die Spur ist eine Näherung, kein Messwert.
+Honest limits: usage from mobile or a second machine lands in the same trace.
+Chat that runs *concurrently* with local work cannot be separated out and is
+missing from the residual. The trace is an approximation, not a measurement.
 
-## OpenTelemetry: Skill-, Agent- und MCP-Attribution
+## OpenTelemetry: skill, agent and MCP attribution
 
-Die Transkripte sagen nicht, *welcher Skill* oder *welcher MCP-Server* einen
-Request verursacht hat. Diese Zuordnung gibt es nur über das Event
-`claude_code.api_request`, das neben Tokens und Kosten auch `skill.name`,
-`agent.name`, `plugin.name`, `mcp_server.name`, `mcp_tool.name` und
-`query_source` trägt.
+Transcripts don't say *which skill* or *which MCP server* caused a request. That
+attribution exists only in the `claude_code.api_request` event, which carries
+`skill.name`, `agent.name`, `plugin.name`, `mcp_server.name`, `mcp_tool.name` and
+`query_source` alongside tokens and cost.
 
-Claude Code hat **keinen File-Exporter** (nur `otlp`, `prometheus`, `console`,
-`none`), deshalb nimmt `ctm otel` die Events als OTLP/HTTP-Server selbst
-entgegen — protobuf und JSON, jeweils optional gzip-komprimiert, ohne
-Fremdbibliothek.
+Claude Code has **no file exporter** (only `otlp`, `prometheus`, `console`,
+`none`), so `ctm otel` accepts the events itself as an OTLP/HTTP server —
+protobuf and JSON, each optionally gzip-compressed, without any third-party
+library.
 
 ```bash
-ctm otel-setup            # zeigt den env-Block
-ctm otel-setup --write    # trägt ihn in ~/.claude/settings.json ein (mit Backup)
-ctm otel                  # Receiver starten (Port 4318)
-# danach Claude Code neu starten
+ctm otel-setup            # show the env block
+ctm otel-setup --write    # write it to ~/.claude/settings.json (with backup)
+ctm otel                  # start the receiver (port 4318)
+# then restart Claude Code
 ctm report --by skill
 ctm report --by mcp
 ```
 
-Shell-Variablen reichen nicht: die Desktop-App erbt keine Shell-Umgebung, der
-`env`-Block in `settings.json` ist der Weg, der die Sessions erreicht.
-Rückgängig mit `ctm otel-setup --remove`.
+Shell variables are not enough: the desktop app does not inherit a shell
+environment, so the `env` block in `settings.json` is the path that actually
+reaches sessions. Undo with `ctm otel-setup --remove`.
 
-### Autostart beim Login
+### Autostart at login
 
-Damit der Receiver nicht vergessen wird — läuft er nicht, versucht Claude Code
-den Export trotzdem alle 5 Sekunden und scheitert still:
+So the receiver doesn't get forgotten — if it isn't running, Claude Code still
+attempts the export every 5 seconds and fails silently:
 
 ```bash
-ctm autostart --install            # nur der Receiver
-ctm autostart --install --with-dashboard   # zusätzlich das Live-Dashboard
-ctm autostart --run                # sofort starten, ohne Neuanmeldung
+ctm autostart --install                    # receiver only
+ctm autostart --install --with-dashboard   # plus the live dashboard
+ctm autostart --run                        # start now, without logging out
 ctm autostart --status
 ctm autostart --remove
 ```
 
-Registriert eine Aufgabe in der Windows-Aufgabenplanung: Start 20 Sekunden nach
-dem Login, **ohne sichtbares Fenster** (ein VBS-Shim startet node.exe versteckt —
-die `Hidden`-Einstellung der Aufgabenplanung allein reicht bei Konsolenanwendungen
-nicht), Priorität *BelowNormal*, kein Zeitlimit, Neustart bei Absturz (3× im
-Minutenabstand). Die Ausgabe landet in `logs/otel.log`, rotiert bei 2 MB.
+Registers a Windows scheduled task: starts 20 seconds after login, **with no
+visible window** (a VBS shim launches node.exe hidden — the scheduler's own
+`Hidden` setting is not enough for console applications), *BelowNormal* priority,
+no time limit, restart on crash (3 attempts, one minute apart). Output goes to
+`logs/otel.log`, rotated at 2 MB.
 
-**Grenzen, die bleiben:** Erfasst wird erst ab Aktivierung — rückwirkend geht
-nichts. Und nur Claude Code: Cowork läuft in einer VM, die diese Konfiguration
-nicht erbt.
+**Remaining limits:** capture starts only once enabled — there is no
+retroactive data. And Claude Code only: Cowork runs in a VM that does not inherit
+this configuration.
 
-Der Join an die Faktentabelle läuft über `request_id` (Anthropics Request-ID aus
-dem Response-Header). `ctm report --by skill` weist die Abdeckungsquote aus, damit
-ein `(kein Skill) 100 %` nicht wie ein Befund aussieht, wenn es fehlende Daten sind.
+The join to the fact table runs over `request_id` (Anthropic's request ID from
+the response header). `ctm report --by skill` reports the coverage ratio, so that
+`(no skill) 100 %` doesn't read like a finding when it's actually missing data.
 
-## Weitere Grenzen
+## Further limits
 
-- **Kosten sind API-Äquivalent, keine Rechnung.** Im Abo zahlst du die Pauschale.
-- **Cowork in der Cloud** (rein im Browser auf claude.ai) schreibt nichts lokal
-  und landet im Residual. Abgedeckt ist Cowork über die Desktop-App/lokale VM.
-- **`report --tools` ist eine Näherung.** Aus Transkripten lässt sich ein
-  Tool-Aufruf nur der Message zurechnen, in der er steht — die Kosten gelten für
-  den ganzen Request, nicht für das einzelne Tool. Die exakte Zuordnung liefert
-  der OTEL-Layer über `--by mcp` / `--by skill`.
-- **Quota-Historie beginnt beim ersten Ingest**; Token-Historie reicht weiter zurück.
+- **Costs are API-equivalent, not a bill.** On a subscription you pay the flat
+  rate; these figures show what the usage would have cost through the API —
+  useful for spotting cost drivers and judging the subscription, not for
+  accounting.
+- **Cowork in the cloud** (purely in the browser on claude.ai) writes nothing
+  locally and lands in the residual. What's covered is Cowork via the desktop
+  app and its local VM.
+- **`report --tools` is an approximation.** From transcripts a tool call can only
+  be attributed to the message it appears in — the cost applies to the whole
+  request, not to the individual tool. Exact attribution comes from the OTEL
+  layer via `--by mcp` / `--by skill`.
+- **Quota history starts at first ingest**; token history reaches further back.
 
-## Aufbau
+## Layout
 
 ```
-bin/ctm.mjs            CLI
-src/paths.mjs          Quellpfade auflösen (+ Entdopplung des Store-Redirects)
-src/jsonl.mjs          inkrementelles JSONL-Lesen mit Byte-Offset
-src/normalize.mjs      Dedup-Key, Faktentabellen-Zeilen
-src/pricing.mjs        Preislogik, Least-Squares-Fit
-src/store.mjs          SQLite-Schema (node:sqlite)
-src/sources/*.mjs      je Quelle ein Reader
-src/report.mjs         Aggregationen für CLI und Dashboard
-src/dashboard.mjs      HTML/SVG-Renderer
-src/dashboardServer.mjs Live-Server: Ingest-Timer, Versionszähler, /api/state
-src/verify.mjs         Kalibrierungs-Gate, recost
-src/protobuf.mjs       minimaler Protobuf-Wire-Reader (für OTLP)
-src/otlp.mjs           OTLP-Logs dekodieren (protobuf + JSON)
-src/otelReceiver.mjs   OTLP/HTTP-Server
-src/otelSetup.mjs      env-Block für settings.json
-src/autostart.mjs      Windows-Aufgabenplanung (Login-Autostart)
-scripts/run-hidden.vbs Shim, der node.exe ohne Konsolenfenster startet
-test/otel.test.mjs     Receiver-Tests
-logs/                  Ausgabe der Hintergrundprozesse
-pricing.json           Preise mit Herkunftsangabe je Modell
-data/ctm.db            SQLite-Archiv
+bin/ctm.mjs             CLI
+src/paths.mjs           resolve source paths (+ de-duplicate the store redirect)
+src/jsonl.mjs           incremental JSONL reading with byte offsets
+src/normalize.mjs       dedup key, fact table rows
+src/pricing.mjs         pricing logic, least-squares fit
+src/store.mjs           SQLite schema (node:sqlite)
+src/sources/*.mjs       one reader per source
+src/report.mjs          aggregations for CLI and dashboard
+src/dashboard.mjs       HTML/SVG renderer
+src/dashboardServer.mjs live server: ingest timer, version counter, /api/state
+src/verify.mjs          calibration gate, recost
+src/protobuf.mjs        minimal protobuf wire reader (for OTLP)
+src/otlp.mjs            decode OTLP logs (protobuf + JSON)
+src/otelReceiver.mjs    OTLP/HTTP server
+src/otelSetup.mjs       env block for settings.json
+src/autostart.mjs       Windows scheduled task (login autostart)
+scripts/run-hidden.vbs  shim that starts node.exe without a console window
+test/otel.test.mjs      receiver tests
+logs/                   output of background processes
+pricing.json            prices with provenance per model
+data/ctm.db             SQLite archive
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

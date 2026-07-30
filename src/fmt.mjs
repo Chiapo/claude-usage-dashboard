@@ -1,4 +1,4 @@
-// Formatierung fuer die Terminal-Ausgabe.
+// Formatting helpers for terminal output.
 
 export const usd = (n) => `$${(n || 0).toFixed(2)}`;
 
@@ -27,7 +27,7 @@ export function dur(ms) {
   return `${m}min`;
 }
 
-/** Horizontaler Balken aus Blockzeichen. */
+/** Horizontal bar made of block characters. */
 export function bar(value, max, width = 24) {
   if (!max || max <= 0) return '';
   const full = Math.max(0, Math.min(width, Math.round((value / max) * width)));
@@ -35,7 +35,7 @@ export function bar(value, max, width = 24) {
 }
 
 /**
- * Tabelle mit automatischer Spaltenbreite.
+ * Table with automatic column widths.
  * @param {Array<{key:string,label:string,align?:'l'|'r'}>} cols
  * @param {Array<object>} rows
  */
@@ -58,7 +58,7 @@ export function table(cols, rows) {
   return out.join('\n');
 }
 
-/** Kuerzt einen String mittig, damit Anfang und Ende sichtbar bleiben. */
+/** Truncates a string in the middle so start and end stay visible. */
 export function ellipsize(s, max) {
   s = String(s ?? '');
   if (s.length <= max) return s;
