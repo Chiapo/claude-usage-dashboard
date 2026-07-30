@@ -212,6 +212,12 @@ pricing.json           Preise mit Herkunftsangabe je Modell
 data/ctm.db            SQLite-Archiv
 ```
 
+## Mitwirken
+
+Siehe [CONTRIBUTING.md](CONTRIBUTING.md) — die Korrektheits-Invarianten, wie man
+eine Aenderung prueft, und die Fallstricke, die schon zugeschlagen haben. Lohnt
+sich, bevor man an der Preis- oder Dedup-Logik etwas aendert.
+
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).

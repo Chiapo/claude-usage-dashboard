@@ -217,6 +217,12 @@ pricing.json            prices with provenance per model
 data/ctm.db             SQLite archive
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) — the correctness invariants, how to verify a
+change, and the traps that have already bitten. Worth reading before touching
+the pricing or deduplication logic.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
