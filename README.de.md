@@ -27,6 +27,23 @@ node bin/ctm.mjs dashboard   # statische HTML-Datei (zum Verschicken/Archivieren
 
 Voraussetzung: Node ≥ 22.5 (nutzt das eingebaute `node:sqlite`). Getestet mit Node 24.16.
 
+## Wie es aussieht
+
+![Überblick: Plan-Quota, API-Äquivalent, Token-Aufschlüsselung und Kosten pro Tag](docs/dashboard-overview.png)
+
+Der Kopf beantwortet zwei verschiedene Fragen nebeneinander: *kann ich weiterarbeiten*
+(die beiden Quota-Fenster) und *was hat das gekostet* (API-Äquivalent). Das Token-Panel
+zeigt, warum die Antworten auseinandergehen — Cache-Read ist 96 % der Menge, aber nur
+ein Bruchteil der Kosten, während Output mengenmäßig kaum auffällt und der teuerste
+Posten ist.
+
+![Quota-Aufteilung inklusive Residual-Spur für claude.ai-Chat und Design](docs/quota-attribution.png)
+
+Die Quota zählt org-weit, also lief alles, was sich zeitlich nicht auf lokale Code-
+oder Cowork-Requests zurückführen lässt, in claude.ai-Chat oder Design — die grüne
+Spur. Tage, an denen die Desktop-App zu war, erscheinen als Messlücke statt still
+als Null.
+
 ## Befehle
 
 | Befehl | Zweck |

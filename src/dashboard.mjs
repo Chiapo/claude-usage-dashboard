@@ -267,8 +267,8 @@ export function buildDashboard(db, opts = {}) {
   const ppSeries = [
     { key: 'claude_code', label: 'Claude Code', varName: '--series-1' },
     { key: 'cowork', label: 'Cowork', varName: '--series-2' },
-    { key: 'chat_design', label: 'claude.ai Chat / Design (Residual)', varName: '--series-3' },
-    { key: 'mixed', label: 'Code + Cowork gleichzeitig', varName: '--muted-fill' },
+    { key: 'chat_design', label: 'claude.ai chat / Design (residual)', varName: '--series-3' },
+    { key: 'mixed', label: 'Code + Cowork concurrently', varName: '--muted-fill' },
   ];
   const ppValues = { claude_code: {}, cowork: {}, chat_design: {}, mixed: {} };
   const unknownDays = new Set();

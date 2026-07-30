@@ -28,6 +28,22 @@ Requires Node ≥ 22.5 (uses the built-in `node:sqlite`). Tested on Node 24.16.
 Windows is the primary target; the readers are platform-neutral, but autostart
 is Windows-only for now.
 
+## What it looks like
+
+![Overview: plan quota, API-equivalent cost, token breakdown and cost per day](docs/dashboard-overview.png)
+
+The header answers two different questions side by side: *can I keep working* (the
+two quota windows) and *what did this cost* (API-equivalent). The token panel shows
+why those answers diverge — cache read is 96 % of the volume but a fraction of the
+bill, while output barely registers by volume and is the most expensive line item.
+
+![Plan quota attribution including the residual trace for claude.ai chat and Design](docs/quota-attribution.png)
+
+Quota is counted org-wide, so whatever cannot be traced in time to a local Code or
+Cowork request ran in claude.ai chat or Design — the green trace. Days on which the
+desktop app was closed are reported as measurement gaps instead of being silently
+counted as zero.
+
 ## Commands
 
 | Command | Purpose |
