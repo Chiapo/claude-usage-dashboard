@@ -1,6 +1,8 @@
 // Loest alle Datenquellen-Wurzeln zur Laufzeit auf.
-// Die Windows-Store-Paket-ID (Claude_pzs8sxrjxfjjc) wird per Glob gesucht und
-// nicht hart verdrahtet, damit ein App-Update das Tool nicht bricht.
+// Bei der Store-Variante steckt das Datenverzeichnis unter einer Paket-ID, die
+// sich mit jeder Installation unterscheidet. Sie wird per Glob gesucht und nie
+// hart verdrahtet, damit das Tool auf fremden Rechnern und nach App-Updates
+// weiter funktioniert.
 
 import fs from 'node:fs';
 import path from 'node:path';

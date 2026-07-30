@@ -53,17 +53,22 @@ Zeitraum überall: `--since 24h | 7d | 30d | all`
 
 ## Datenquellen
 
-Alle lokal, alle verifiziert. `$PKG` = `%LOCALAPPDATA%\Packages\Claude*\LocalCache\Roaming\Claude`
-(die Paket-ID wird zur Laufzeit aufgelöst, nicht hart verdrahtet).
+Alle lokal, alle verifiziert. `<app-data>` steht für das Datenverzeichnis der
+Claude-Desktop-App; es liegt je nach Installationsart an unterschiedlichen
+Stellen und wird zur Laufzeit gesucht (`src/paths.mjs`), nie hart verdrahtet.
 
 | Quelle | Pfad | Liefert |
 |---|---|---|
 | Claude-Code-Transkripte | `~/.claude/projects/**/*.jsonl` | Tokens, Modell, Effort, cwd, Branch, Tools |
-| Code-Session-Meta | `$PKG\claude-code-sessions\**\local_*.json` | Titel, `cliSessionId` (Join-Key) |
-| Cowork-Transkripte | `$PKG\local-agent-mode-sessions\**\.claude\projects\**\*.jsonl` | wie oben |
-| Cowork-Audit | `$PKG\local-agent-mode-sessions\**\audit.jsonl` | **`total_cost_usd`** (Ground Truth), Rate-Limits, Compactions, Thinking-Tokens |
-| Cowork-Session-Meta | `$PKG\local-agent-mode-sessions\**\local_*.json` | Titel, `scheduledTaskId`, Space |
-| Plan-Quota | `$PKG\plan-usage-history.json` | 5-Min-Samples: 5h-Fenster (`fh`) und 7-Tage-Fenster (`sd`) in % |
+| Code-Session-Meta | `<app-data>/<code-sessions>/**/*.json` | Titel, `cliSessionId` (Join-Key) |
+| Cowork-Transkripte | `<app-data>/<agent-sessions>/**/.claude/projects/**/*.jsonl` | wie oben |
+| Cowork-Audit | `<app-data>/<agent-sessions>/**/audit.jsonl` | **`total_cost_usd`** (Ground Truth), Rate-Limits, Compactions, Thinking-Tokens |
+| Cowork-Session-Meta | `<app-data>/<agent-sessions>/**/*.json` | Titel, `scheduledTaskId`, Space |
+| Plan-Quota | `<app-data>/<quota-history>.json` | 5-Min-Samples: 5h-Fenster (`fh`) und 7-Tage-Fenster (`sd`) in % |
+
+Die konkreten Verzeichnis- und Dateinamen stehen in `src/paths.mjs`. Sie sind
+nicht dokumentiert, sondern abgeleitet — bei einem App-Update können sie sich
+ändern. `ctm ingest` sagt, wenn es eine Quelle nicht findet.
 
 Die Quota-Datei wird von der App nach ~10 Tagen gekürzt. `ctm ingest` merged sie
 idempotent ins Archiv — **je öfter du ingestest, desto länger deine Historie.**

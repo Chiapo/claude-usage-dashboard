@@ -79,15 +79,17 @@ Light- **und** Dark-Mode, und ob der Theme-Toggle in beide Richtungen gewinnt.
 
 ## Datenquellen und Join-Schlüssel
 
-`$PKG` = `%LOCALAPPDATA%\Packages\Claude*\LocalCache\Roaming\Claude`, zur
-Laufzeit aufgelöst (`paths.mjs`), nie hart verdrahtet.
+`<app-data>` = Datenverzeichnis der Claude-Desktop-App, zur Laufzeit gesucht
+(`paths.mjs`), nie hart verdrahtet. Die konkreten Verzeichnisnamen stehen
+ausschließlich dort — sie sind abgeleitet, nicht dokumentiert, und können sich
+mit einem App-Update ändern. Wer sie anpassen muss, tut das an genau einer Stelle.
 
 | Tabelle | Quelle | Join |
 |---|---|---|
-| `requests` | Transkripte aus `~/.claude/projects` und `$PKG\local-agent-mode-sessions\**\.claude\projects` | PK `requestId\|messageId` |
-| `sessions` | `local_*.json` beider Stores | `cliSessionId` = Dateiname der Transkripte |
+| `requests` | Transkripte aus `~/.claude/projects` und den Agent-Session-Verzeichnissen unter `<app-data>` | PK `requestId\|messageId` |
+| `sessions` | Session-Metadateien beider Stores | `cliSessionId` = Dateiname der Transkripte |
 | `turns`, `events` | `audit.jsonl` je Cowork-Session | `session_id` |
-| `quota_samples` | `plan-usage-history.json` | — |
+| `quota_samples` | Quota-Historie unter `<app-data>` | — |
 | `otel_requests` | OTLP-Receiver | `request_id` = `requests.request_id` |
 
 ## Fallstricke, die schon zugeschlagen haben
@@ -96,8 +98,8 @@ Laufzeit aufgelöst (`paths.mjs`), nie hart verdrahtet.
 Token-Spalten wie `requests`. Jede Abfrage, die `TOK_SUM` benutzt, muss die
 Faktentabelle als `r` aliasen — sonst „ambiguous column name" zur Laufzeit.
 
-**Der Windows-Store-Redirect verdoppelt die Wurzeln.**
-`LocalCache\Roaming\Claude` und `%APPDATA%\Claude` zeigen auf dieselben Dateien.
+**Der Windows-Store-Redirect verdoppelt die Wurzeln.** Bei der Store-Variante
+zeigen zwei verschiedene Pfade auf dieselben Dateien.
 `paths.mjs:dedupeRoots` erkennt das über einen Marker-Fingerabdruck. Ohne das
 wird alles doppelt geparst (Ergebnis bleibt korrekt, Laufzeit verdoppelt sich).
 
