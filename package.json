@@ -1,0 +1,22 @@
+{
+  "name": "claude-token-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lokales Usage-Monitoring fuer Claude Code, Cowork und Plan-Quota. Keine Dependencies.",
+  "bin": {
+    "ctm": "./bin/ctm.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "ingest": "node bin/ctm.mjs ingest",
+    "verify": "node bin/ctm.mjs verify",
+    "dashboard": "node bin/ctm.mjs dashboard",
+    "serve": "node bin/ctm.mjs serve",
+    "start": "node bin/ctm.mjs serve",
+    "otel": "node bin/ctm.mjs otel",
+    "test": "node test/otel.test.mjs"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "_comment": "Preise in USD pro 1 Mio Tokens. 'source': ground-truth = exakt (0.00% Abweichung) gegen Anthropics eigene total_cost_usd-Angaben aus den Cowork-Audit-Logs verifiziert; published = offizielle Preisliste, lokal nicht verifizierbar; calibrated = per Least-Squares gefittet (ctm calibrate).",
+  "_groundTruthFrom": "2026-06-27",
+  "_groundTruthNote": "Die costUSD-Werte in den Audit-Logs werden clientseitig von der CLI berechnet. Vor dem 27.06.2026 nutzte die damalige CLI-Version (2.1.170) eine andere Preisbasis - dort weichen die gemeldeten Werte um 20-30% ab, ohne dass ein sauberer Preis passt. Ab dem 27.06. stimmen alle Modelle auf 0.00%. Diese Records vor dem Stichtag werden daher vom Gate ausgeschlossen; die Kosten dafuer werden mit den heutigen Preisen gerechnet (Semantik: 'was wuerde dieser Verbrauch heute ueber die API kosten').",
+  "multipliers": {
+    "cacheRead": 0.1,
+    "cacheWrite5m": 1.25,
+    "cacheWrite1h": 2.0
+  },
+  "models": {
+    "claude-opus-5": { "input": 5, "output": 25, "source": "ground-truth", "verifiedN": 29 },
+    "claude-opus-4-8": { "input": 5, "output": 25, "source": "ground-truth", "verifiedN": 111 },
+    "claude-opus-4-7": { "input": 5, "output": 25, "source": "published" },
+    "claude-sonnet-5": { "input": 3, "output": 15, "source": "ground-truth", "verifiedN": 6 },
+    "claude-sonnet-4-6": { "input": 3, "output": 15, "source": "ground-truth", "verifiedN": 1 },
+    "claude-fable-5": { "input": 10, "output": 50, "source": "ground-truth", "verifiedN": 22 },
+    "claude-haiku-4-5-20251001": { "input": 1, "output": 5, "source": "published" },
+    "claude-sonnet-4-6[1m]": { "input": 6, "output": 22.5, "source": "published", "note": "Langkontext-Premium (>200k). Lokal nicht verifizierbar - die einzigen 5 Records liegen vor dem Ground-Truth-Stichtag." },
+    "claude-sonnet-5[1m]": { "input": 6, "output": 22.5, "source": "published", "note": "Langkontext-Premium (>200k), unverifiziert." }
+  },
+  "calibrated": {}
+}
